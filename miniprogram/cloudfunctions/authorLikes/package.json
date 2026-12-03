@@ -1,0 +1,9 @@
+{
+  "name": "authorLikes",
+  "version": "1.0.0",
+  "description": "上海地铁次卡规划器 - 全网作者点赞爱心汇总",
+  "main": "index.js",
+  "dependencies": {
+    "wx-server-sdk": "~2.6.3"
+  }
+}

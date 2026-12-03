@@ -1,0 +1,33 @@
+# Secrets, AppIDs & Local Env
+.env
+.env.*
+!.env.example
+miniprogram/env.local.js
+miniprogram/project.config.json
+miniprogram/project.private.config.json
+!miniprogram/env.example.js
+!miniprogram/project.config.example.json
+
+# Local runtime data & logs
+data/profiles.json
+data/likes.json
+!data/profiles.example.json
+*.log
+logs/
+
+# Python caches
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+
+# OS & Editor metadata
+.DS_Store
+Thumbs.db
+Desktop.ini
+.vs/
+.idea/
+.vscode/*
+!.vscode/extensions.json

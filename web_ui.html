@@ -1,0 +1,2102 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover"/>
+<title>上海地铁次卡最优规划器（2026新政版）</title>
+<style>
+  :root {
+    --bg: #f3f5f9;
+    --card: #ffffff;
+    --card-2: #f8fafc;
+    --text: #0f172a;
+    --muted: #64748b;
+    --line: #e2e8f0;
+    --accent: #2563eb;
+    --accent-soft: #eff6ff;
+    --pass: #7c3aed;
+    --pass-soft: #f5f3ff;
+    --cardpay: #0284c7;
+    --cardpay-soft: #f0f9ff;
+    --mixed: #d97706;
+    --mixed-soft: #fffbeb;
+    --ok: #059669;
+    --ok-soft: #ecfdf5;
+    --danger: #dc2626;
+    --danger-soft: #fef2f2;
+    --radius: 14px;
+    --shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0b1120;
+      --card: #111827;
+      --card-2: #1e293b;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --line: #283548;
+      --accent: #3b82f6;
+      --accent-soft: #172554;
+      --pass: #a78bfa;
+      --pass-soft: #2e1065;
+      --cardpay: #38bdf8;
+      --cardpay-soft: #0c4a6e;
+      --mixed: #fbbf24;
+      --mixed-soft: #451a03;
+      --ok: #34d399;
+      --ok-soft: #064e3b;
+      --danger: #f87171;
+      --danger-soft: #450a0a;
+      --shadow: 0 2px 12px rgba(0, 0, 0, 0.35);
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+    font-size: 14px;
+    line-height: 1.45;
+    -webkit-text-size-adjust: 100%;
+  }
+  button, input, select { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+
+  /* Header */
+  .topbar {
+    position: sticky; top: 0; z-index: 20;
+    background: rgba(255,255,255,0.9);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--line);
+    padding: 10px 14px;
+  }
+  @media (prefers-color-scheme: dark) {
+    .topbar { background: rgba(17,24,39,0.9); }
+  }
+  .topbar-inner {
+    max-width: 1380px; margin: 0 auto;
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .brand-logo {
+    width: 34px; height: 34px; border-radius: 10px;
+    background: linear-gradient(135deg, var(--accent), var(--pass));
+    color: #fff; font-weight: 800; font-size: 16px;
+    display: flex; align-items: center; justify-content: center;
+    flex-shrink: 0;
+  }
+  .brand h1 { margin: 0; font-size: 16px; font-weight: 700; }
+  .brand .sub { font-size: 11px; color: var(--muted); }
+
+  .profile-bar {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+  }
+  .profile-bar select {
+    height: 32px; border: 1px solid var(--line); border-radius: 8px;
+    background: var(--card); padding: 0 8px; max-width: 180px; font-size: 13px;
+  }
+  .btn {
+    height: 32px; padding: 0 11px; border-radius: 8px;
+    border: 1px solid var(--line); background: var(--card);
+    font-size: 12px; font-weight: 500;
+    display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+    transition: all 0.15s ease;
+  }
+  .btn:hover { border-color: var(--accent); color: var(--accent); }
+  .btn.primary {
+    background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 600;
+  }
+  .btn.primary:hover { filter: brightness(1.06); color: #fff; }
+  .btn.ok { background: var(--ok); color: #fff; border-color: var(--ok); font-weight: 600; }
+  .btn.danger { color: var(--danger); border-color: var(--line); }
+  .btn.danger:hover { border-color: var(--danger); background: var(--danger-soft); }
+  .btn.lg { height: 42px; font-size: 14px; border-radius: 10px; width: 100%; }
+
+  /* Layout */
+  .container {
+    max-width: 1380px; margin: 0 auto;
+    padding: 14px;
+    display: grid;
+    grid-template-columns: 390px minmax(0, 1fr);
+    gap: 16px;
+    align-items: start;
+  }
+  @media (max-width: 960px) {
+    .container { grid-template-columns: 1fr; padding: 10px 10px 40px; }
+  }
+
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    padding: 14px;
+    margin-bottom: 12px;
+  }
+  .card-title {
+    margin: 0 0 10px; font-size: 14px; font-weight: 700;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .badge {
+    display: inline-block; padding: 2px 7px; border-radius: 999px;
+    font-size: 11px; font-weight: 600;
+    background: var(--accent-soft); color: var(--accent);
+  }
+  .badge.ok { background: var(--ok-soft); color: var(--ok); }
+  .badge.pass { background: var(--pass-soft); color: var(--pass); }
+  .badge.mixed { background: var(--mixed-soft); color: var(--mixed); }
+  .badge.danger { background: var(--danger-soft); color: var(--danger); }
+
+  /* Banner */
+  .banner {
+    background: var(--ok-soft); border: 1px solid var(--ok);
+    color: var(--text); border-radius: 12px; padding: 10px 12px;
+    margin-bottom: 12px; font-size: 12.5px; display: none;
+  }
+  .banner.show { display: block; }
+  .banner .b-actions { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px; }
+
+  /* Form controls */
+  .field { margin-bottom: 10px; }
+  .field label {
+    display: block; font-size: 12px; color: var(--muted);
+    margin-bottom: 4px; font-weight: 500;
+  }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .row3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+  input[type="text"], input[type="number"], input[type="date"], select.ctrl {
+    width: 100%; height: 36px; padding: 0 10px;
+    border: 1px solid var(--line); border-radius: 8px;
+    background: var(--card-2); font-size: 13px;
+  }
+  input:focus, select:focus { outline: none; border-color: var(--accent); }
+
+  .seg {
+    display: flex; background: var(--card-2); border: 1px solid var(--line);
+    border-radius: 9px; padding: 2px; gap: 2px; margin-bottom: 10px;
+  }
+  .seg button {
+    flex: 1; border: 0; background: transparent; color: var(--muted);
+    height: 30px; border-radius: 7px; font-size: 12px; font-weight: 500;
+  }
+  .seg button.on {
+    background: var(--card); color: var(--accent); font-weight: 700;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+  }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 5px; }
+  .chips.nowrap { flex-wrap: nowrap; gap: 4px; }
+  .chips.nowrap .chip { flex: 1; text-align: center; padding: 5px 0; }
+  .chip {
+    border: 1px solid var(--line); background: var(--card-2); color: var(--text);
+    border-radius: 8px; padding: 4px 9px; font-size: 12px; font-weight: 500;
+  }
+  .chip.on {
+    background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 600;
+  }
+
+  .check-row {
+    display: flex; align-items: center; gap: 6px; font-size: 12.5px;
+    margin: 6px 0; cursor: pointer; user-select: none;
+  }
+  .check-row input { width: 16px; height: 16px; accent-color: var(--accent); }
+
+  /* Station autocomplete */
+  .ac-wrap { position: relative; }
+  .ac-list {
+    position: absolute; left: 0; right: 0; top: 38px; z-index: 30;
+    background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.14);
+    max-height: 210px; overflow-y: auto; display: none;
+  }
+  .ac-list.open { display: block; }
+  .ac-item {
+    padding: 7px 10px; font-size: 12.5px; cursor: pointer;
+    display: flex; justify-content: space-between; align-items: center; gap: 6px;
+    border-bottom: 1px solid var(--line);
+  }
+  .ac-item:last-child { border-bottom: 0; }
+  .ac-item:hover { background: var(--accent-soft); }
+  .ac-lines { font-size: 11px; color: var(--muted); text-align: right; }
+
+  .route-box {
+    background: var(--accent-soft); border-radius: 9px; padding: 8px 10px;
+    font-size: 12px; margin-top: 6px; display: none;
+  }
+  .route-box.show { display: block; }
+
+  /* Collapsible details */
+  details.acc {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    margin-bottom: 10px;
+    overflow: hidden;
+  }
+  details.acc summary {
+    list-style: none; padding: 12px 14px; cursor: pointer;
+    font-weight: 700; font-size: 13.5px;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    user-select: none;
+  }
+  details.acc summary::-webkit-details-marker { display: none; }
+  details.acc summary .sum-right { font-size: 11.5px; font-weight: 500; color: var(--muted); }
+  details.acc summary::after {
+    content: "▾"; font-size: 12px; color: var(--muted); transition: transform 0.15s;
+  }
+  details.acc[open] summary::after { transform: rotate(180deg); }
+  details.acc .acc-body {
+    padding: 0 14px 14px; border-top: 1px solid var(--line); padding-top: 12px;
+  }
+
+  .item-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
+  .mini-item {
+    background: var(--card-2); border: 1px solid var(--line); border-radius: 9px;
+    padding: 7px 9px; font-size: 12px;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .mini-item .meta { color: var(--muted); font-size: 11px; }
+
+  /* Right dashboard */
+  .strategy-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .strat-card {
+    background: var(--card); border: 2px solid var(--line); border-radius: 12px;
+    padding: 11px 12px; cursor: pointer; transition: all 0.15s;
+    position: relative;
+    display: flex; flex-direction: column; justify-content: space-between;
+    min-height: 148px;
+  }
+  .strat-card:hover { border-color: var(--accent); transform: translateY(-1px); }
+  .strat-card.active {
+    border-color: var(--accent); background: var(--accent-soft);
+  }
+  .strat-head {
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 6px;
+    margin-bottom: 4px;
+  }
+  .strat-badges { display: flex; gap: 4px; flex-wrap: nowrap; flex-shrink: 0; }
+  .strat-name { font-size: 13px; font-weight: 700; line-height: 1.25; }
+  .strat-cost { font-size: 20px; font-weight: 800; margin: 2px 0; }
+  .strat-sub {
+    font-size: 11px; color: var(--muted);
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  .strat-diff {
+    margin-top: 5px; font-size: 11.5px; font-weight: 700;
+  }
+  .strat-diff.best { color: var(--ok); }
+  .strat-diff.more { color: var(--danger); }
+
+  /* KPI Grid */
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  @media (max-width: 720px) {
+    .kpi-grid { grid-template-columns: repeat(2, 1fr); }
+  }
+  .kpi {
+    background: var(--card-2); border: 1px solid var(--line); border-radius: 11px;
+    padding: 10px 11px;
+  }
+  .kpi .k-lbl { font-size: 11.5px; color: var(--muted); }
+  .kpi .k-val { font-size: 18px; font-weight: 800; margin-top: 2px; }
+  .kpi .k-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+
+  /* Table */
+  .tbl-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  table {
+    width: 100%; border-collapse: collapse; font-size: 12.5px;
+    min-width: 540px;
+  }
+  th, td {
+    padding: 8px 8px; text-align: left; border-bottom: 1px solid var(--line);
+    white-space: nowrap;
+  }
+  th { font-size: 11.5px; color: var(--muted); font-weight: 600; background: var(--card-2); }
+
+  /* Calendar */
+  .cal-toolbar {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 8px; margin-bottom: 10px;
+  }
+  .month-pills {
+    display: flex; gap: 4px; overflow-x: auto; padding-bottom: 4px;
+    -webkit-overflow-scrolling: touch; max-width: 100%;
+  }
+  .month-pills button {
+    flex-shrink: 0; border: 1px solid var(--line); background: var(--card-2);
+    border-radius: 999px; padding: 4px 10px; font-size: 12px;
+  }
+  .month-pills button.on {
+    background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 600;
+  }
+  .cal-legend {
+    display: flex; flex-wrap: wrap; gap: 10px; font-size: 11.5px; color: var(--muted);
+    margin-bottom: 8px;
+  }
+  .dot {
+    display: inline-block; width: 9px; height: 9px; border-radius: 3px;
+    margin-right: 4px; vertical-align: middle;
+  }
+
+  .cal-grid {
+    display: grid; grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 5px;
+  }
+  .cal-dow {
+    text-align: center; font-size: 11.5px; font-weight: 600; color: var(--muted);
+    padding: 4px 0;
+  }
+  .cal-cell {
+    height: 84px; border: 1px solid var(--line); border-radius: 10px;
+    padding: 5px 5px 4px; background: var(--card-2);
+    display: flex; flex-direction: column; justify-content: space-between;
+    cursor: pointer; transition: all 0.12s; position: relative;
+    overflow: hidden;
+  }
+  @media (max-width: 600px) {
+    .cal-grid { gap: 3px; }
+    .cal-cell { height: 74px; padding: 4px 3px; border-radius: 8px; }
+  }
+  .cal-cell:hover { border-color: var(--accent); transform: translateY(-1px); }
+  .cal-cell.empty { background: transparent; border-color: transparent; cursor: default; pointer-events: none; }
+  .cal-cell.mode-pass { background: var(--pass-soft); border-color: rgba(124, 58, 237, 0.32); }
+  .cal-cell.mode-card { background: var(--cardpay-soft); border-color: rgba(2, 132, 199, 0.32); }
+  .cal-cell.mode-mixed { background: var(--mixed-soft); border-color: rgba(217, 119, 6, 0.45); }
+  .cal-cell.is-today { box-shadow: inset 0 0 0 2px var(--accent); }
+
+  .c-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 2px; }
+  .c-day { font-size: 12.5px; font-weight: 700; line-height: 1.1; }
+  .c-htag {
+    font-size: 10px; font-weight: 700; padding: 1px 4px; border-radius: 4px; line-height: 1.1;
+  }
+  .c-htag.off { background: var(--danger-soft); color: var(--danger); }
+  .c-htag.work { background: var(--mixed-soft); color: var(--mixed); }
+
+  .c-flags { display: flex; flex-wrap: wrap; gap: 2px; margin: 2px 0; }
+  .c-flag {
+    font-size: 9.5px; font-weight: 700; padding: 1px 4px; border-radius: 4px; line-height: 1.15;
+    white-space: nowrap;
+  }
+  .c-flag.act { background: var(--ok); color: #fff; }
+  .c-flag.exp { background: var(--danger); color: #fff; }
+  .c-flag.exh { background: var(--mixed); color: #fff; }
+  .c-flag.note { background: var(--accent); color: #fff; }
+
+  .c-bot {
+    font-size: 10px; color: var(--muted); display: flex;
+    justify-content: space-between; align-items: baseline; gap: 2px;
+    flex-wrap: wrap;
+  }
+  .c-cost { font-weight: 700; color: var(--text); }
+
+  /* Modal */
+  .modal-bg {
+    position: fixed; inset: 0; z-index: 50;
+    background: rgba(15,23,42,0.48);
+    display: none; align-items: center; justify-content: center;
+    padding: 14px;
+  }
+  .modal-bg.open { display: flex; }
+  .modal {
+    width: min(480px, 100%); max-height: 88vh; overflow-y: auto;
+    background: var(--card); border: 1px solid var(--line);
+    border-radius: 16px; padding: 16px;
+    box-shadow: 0 20px 50px rgba(0,0,0,0.25);
+  }
+  .modal-head {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--line);
+  }
+  .modal-head h3 { margin: 0; font-size: 15px; }
+  .close-x {
+    border: 0; background: transparent; font-size: 22px; color: var(--muted); line-height: 1;
+  }
+  .trip-row {
+    background: var(--card-2); border: 1px solid var(--line); border-radius: 9px;
+    padding: 8px 10px; margin-bottom: 6px; font-size: 12px;
+    display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  }
+  .toast {
+    position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%);
+    background: #0f172a; color: #fff; padding: 8px 16px; border-radius: 999px;
+    font-size: 12.5px; z-index: 60; opacity: 0; pointer-events: none;
+    transition: opacity 0.2s;
+  }
+  .toast.show { opacity: 0.94; }
+  .muted { color: var(--muted); font-size: 12px; }
+  .hidden { display: none !important; }
+
+  /* Web Like Author Pasture */
+  .w-pasture {
+    position: relative; height: 185px; border-radius: 14px;
+    background: linear-gradient(180deg, #dbeafe 0%, #dbeafe 28%, #bbf7d0 28%, #86efac 100%);
+    border: 5px solid #92400e; overflow: hidden; margin-bottom: 10px; cursor: pointer;
+    user-select: none;
+  }
+  .w-pasture.angry { border-color: #dc2626; animation: wShake 0.35s ease-in-out 2; }
+  @keyframes wShake { 0%,100%{transform:translateX(0)} 25%{transform:translateX(-6px)} 75%{transform:translateX(6px)} }
+  .w-rail { position: absolute; left: 0; right: 0; height: 6px; background: repeating-linear-gradient(90deg,#b45309 0 18px,#d97706 18px 36px); opacity: .75; }
+  .w-track { position: absolute; left: 14px; right: 14px; height: 50px; pointer-events: none; }
+  .w-mover { position: absolute; left: 0; top: 0; pointer-events: auto; font-size: 38px; line-height: 1; transition: transform .12s; }
+  .w-cow { animation: wLR 8.5s linear infinite; }
+  .w-horse { animation: wRL 7.2s linear infinite; }
+  @keyframes wLR { 0%{left:0%;transform:scaleX(-1)} 49%{left:82%;transform:scaleX(-1)} 50%{left:82%;transform:scaleX(1)} 99%{left:0%;transform:scaleX(1)} 100%{left:0%;transform:scaleX(-1)} }
+  @keyframes wRL { 0%{left:82%;transform:scaleX(1)} 49%{left:0%;transform:scaleX(1)} 50%{left:0%;transform:scaleX(-1)} 99%{left:82%;transform:scaleX(-1)} 100%{left:82%;transform:scaleX(1)} }
+  .w-heart { position: absolute; left: 50%; top: 55%; font-size: 28px; font-weight: 800; color: #e11d48; pointer-events: none; animation: wRise 1.1s ease-out forwards; }
+  @keyframes wRise { 0%{opacity:0;transform:translate(-50%,0) scale(.6)} 20%{opacity:1;transform:translate(-50%,-18px) scale(1.25)} 100%{opacity:0;transform:translate(-50%,-95px) scale(1)} }
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <div class="brand-logo">沪</div>
+      <div>
+        <h1>上海地铁次卡最优规划器</h1>
+        <div class="sub">2026-12-01 新政：35/45/60/90次卡 · 满90元9折 · 公交换乘减1元</div>
+      </div>
+    </div>
+    <div class="profile-bar">
+      <select id="profileSelect" title="切换已保存方案"></select>
+      <button class="btn" id="btnSaveProfile" type="button">保存配置</button>
+      <button class="btn ok" id="btnAdoptPlan" type="button" title="记录当前所选方案为正在执行的方案，下次自动推算剩余次数">采纳并存进度</button>
+      <button class="btn" id="btnExportJson" type="button">导出</button>
+      <button class="btn" id="btnImportJson" type="button">导入</button>
+      <button class="btn danger" id="btnDelProfile" type="button">删档</button>
+      <button class="btn" id="btnOpenLike" type="button" style="border-color:#f43f5e;color:#e11d48;font-weight:700;">🐮🐴 点赞作者</button>
+      <input type="file" id="importFile" accept=".json" class="hidden"/>
+    </div>
+  </div>
+</div>
+
+<div class="container">
+  <!-- 左侧配置栏 -->
+  <div class="left-col">
+    <div id="projectionBanner" class="banner">
+      <div id="projectionText"></div>
+      <div class="b-actions">
+        <button class="btn primary" id="btnApplyProjection" type="button">按推算接续今日并重算</button>
+        <button class="btn" id="btnDismissProjection" type="button">忽略</button>
+      </div>
+    </div>
+
+    <!-- 核心配置：懒人只需填这里 -->
+    <div class="card">
+      <div class="card-title">
+        <span>1. 基础通勤设置</span>
+        <span class="badge">必填核心</span>
+      </div>
+
+      <div class="seg" id="fareModeSeg">
+        <button type="button" data-val="fare" class="on">填单程票价</button>
+        <button type="button" data-val="station">选起止地铁站</button>
+      </div>
+
+      <div id="fareDirectBox">
+        <div class="field">
+          <label>地铁单程票价（元）</label>
+          <div class="chips nowrap" id="fareQuickChips" style="margin-bottom:6px;">
+            <button type="button" class="chip" data-f="3">3</button>
+            <button type="button" class="chip" data-f="4">4</button>
+            <button type="button" class="chip" data-f="5">5</button>
+            <button type="button" class="chip on" data-f="6">6</button>
+            <button type="button" class="chip" data-f="7">7</button>
+            <button type="button" class="chip" data-f="8">8</button>
+            <button type="button" class="chip" data-f="9">9</button>
+            <button type="button" class="chip" data-f="10">10</button>
+          </div>
+          <input type="number" id="baseFare" min="1" max="50" step="0.5" value="6"/>
+        </div>
+      </div>
+
+      <div id="fareStationBox" class="hidden">
+        <div class="row2">
+          <div class="field ac-wrap">
+            <label>起点站（支持拼音/汉字）</label>
+            <input type="text" id="originStation" placeholder="如：莘庄 / xinzhuang" autocomplete="off"/>
+            <div class="ac-list" id="originAc"></div>
+          </div>
+          <div class="field ac-wrap">
+            <label>终点站</label>
+            <input type="text" id="destStation" placeholder="如：陆家嘴 / lujiazui" autocomplete="off"/>
+            <div class="ac-list" id="destAc"></div>
+          </div>
+        </div>
+        <div id="routeInfoBox" class="route-box"></div>
+        <div class="field" style="margin-top:6px;">
+          <label>当前生效单程票价（估算后可手动微调）</label>
+          <input type="number" id="stationFareMirror" min="1" max="50" step="0.5" value="6"/>
+        </div>
+      </div>
+
+      <div class="field">
+        <label>上班/通勤规律</label>
+        <select id="commuteMode" class="ctrl">
+          <option value="legal_workday">跟随国定工作日（周一至五，假休、调休补班）</option>
+          <option value="custom_weekdays">自定义每周固定星期几</option>
+          <option value="every_n_days">每 N 天通勤一次（轮班/隔日）</option>
+        </select>
+      </div>
+
+      <div id="customWeekdaysBox" class="hidden field">
+        <label>每周通勤日</label>
+        <div class="chips" id="weekdayChips">
+          <button type="button" class="chip on" data-w="0">周一</button>
+          <button type="button" class="chip on" data-w="1">周二</button>
+          <button type="button" class="chip on" data-w="2">周三</button>
+          <button type="button" class="chip on" data-w="3">周四</button>
+          <button type="button" class="chip on" data-w="4">周五</button>
+          <button type="button" class="chip" data-w="5">周六</button>
+          <button type="button" class="chip" data-w="6">周日</button>
+        </div>
+        <label class="check-row"><input type="checkbox" id="followHolidays" checked/> 跟随国定节假日（法定假日不通勤）</label>
+        <label class="check-row"><input type="checkbox" id="includeMakeup" checked/> 调休周末补班日也通勤</label>
+      </div>
+
+      <div id="everyNBox" class="hidden row2 field">
+        <div>
+          <label>每隔几天通勤（天）</label>
+          <input type="number" id="commuteCycleDays" min="1" max="30" value="2"/>
+        </div>
+        <div>
+          <label>循环起始锚点日</label>
+          <input type="date" id="commuteCycleAnchor"/>
+        </div>
+      </div>
+
+      <div class="row2">
+        <div class="field">
+          <label>每个通勤日地铁趟数</label>
+          <input type="number" id="commuteTrips" min="0" max="10" value="2"/>
+        </div>
+        <div class="field">
+          <label>规划起始日期</label>
+          <input type="date" id="startDate"/>
+        </div>
+      </div>
+
+      <button class="btn primary lg" id="btnCalc" type="button">🚀 计算近一年最优方案</button>
+    </div>
+
+    <!-- 折叠 2：公交配套 -->
+    <details class="acc" id="accBus">
+      <summary>
+        <span>2. 公交出行与换乘优惠</span>
+        <span class="sum-right" id="busSummaryTag">未开启</span>
+      </summary>
+      <div class="acc-body">
+        <label class="check-row"><input type="checkbox" id="busEnabled"/> 开启公交出行费用统计</label>
+        <div id="busFields" class="hidden">
+          <div class="row2 field">
+            <div>
+              <label>公交单程票价（元）</label>
+              <input type="number" id="busFare" min="0" max="20" step="0.5" value="2"/>
+            </div>
+            <div id="busSimpleCountWrap">
+              <label>每趟地铁配套公交次数</label>
+              <input type="number" id="busCountPerMetro" min="0" max="4" value="1"/>
+            </div>
+          </div>
+          <label class="check-row" id="busCoupledWrap"><input type="checkbox" id="busTransferCoupled" checked/> 与地铁 120 分钟内短时换乘（刷交通卡减 1 元；关闭则与地铁去耦）</label>
+          <label class="check-row"><input type="checkbox" id="busDetailedMode"/> 展开精细设置（去/回程分别设换乘 & 独立公交）</label>
+          <div id="busDetailedBox" class="hidden">
+            <div class="row2 field">
+              <div>
+                <label>去程·地铁前公交</label>
+                <input type="number" id="outBusBefore" min="0" max="3" value="1"/>
+                <label class="check-row"><input type="checkbox" id="outBusBeforeTr" checked/> 120分内换乘</label>
+              </div>
+              <div>
+                <label>去程·地铁后公交</label>
+                <input type="number" id="outBusAfter" min="0" max="3" value="0"/>
+                <label class="check-row"><input type="checkbox" id="outBusAfterTr" checked/> 120分内换乘</label>
+              </div>
+            </div>
+            <div class="row2 field">
+              <div>
+                <label>回程·地铁前公交</label>
+                <input type="number" id="retBusBefore" min="0" max="3" value="0"/>
+                <label class="check-row"><input type="checkbox" id="retBusBeforeTr" checked/> 120分内换乘</label>
+              </div>
+              <div>
+                <label>回程·地铁后公交</label>
+                <input type="number" id="retBusAfter" min="0" max="3" value="1"/>
+                <label class="check-row"><input type="checkbox" id="retBusAfterTr" checked/> 120分内换乘</label>
+              </div>
+            </div>
+            <div class="field">
+              <label>每日额外独立公交次数（与地铁去耦，不享公铁换乘优惠）</label>
+              <input type="number" id="standaloneBusPerDay" min="0" max="10" value="0"/>
+            </div>
+          </div>
+        </div>
+      </div>
+    </details>
+
+    <!-- 折叠 3：已有次卡与本月累计（互斥） -->
+    <details class="acc" id="accExisting">
+      <summary>
+        <span>3. 已有次卡 & 本月累计</span>
+        <span class="sum-right" id="existingSummaryTag">无已有次卡</span>
+      </summary>
+      <div class="acc-body">
+        <div class="seg" id="existingModeSeg">
+          <button type="button" data-val="none" class="on">无次卡</button>
+          <button type="button" data-val="by_expiry">填到期日</button>
+          <button type="button" data-val="by_activation">填类型+激活日</button>
+        </div>
+
+        <div id="exByExpiryBox" class="hidden">
+          <div class="row2 field">
+            <div>
+              <label>次卡到期日期（含当日）</label>
+              <input type="date" id="existingExpiryDate"/>
+            </div>
+            <div>
+              <label>当前剩余次数（留空自动估）</label>
+              <input type="number" id="existingRemExpiry" min="0" max="90" placeholder="自动估算"/>
+            </div>
+          </div>
+        </div>
+
+        <div id="exByActivationBox" class="hidden">
+          <div class="row2 field">
+            <div>
+              <label>上次次卡类型</label>
+              <select id="existingTierId" class="ctrl">
+                <option value="p35">35次卡（190元）</option>
+                <option value="p45" selected>45次卡（210元）</option>
+                <option value="p60">60次卡（270元）</option>
+                <option value="p90">90次卡（390元）</option>
+              </select>
+            </div>
+            <div>
+              <label>激活日期（共31天有效）</label>
+              <input type="date" id="existingActivationDate"/>
+            </div>
+          </div>
+          <div class="field">
+            <label>当前剩余次数（留空将按通勤习惯自动推算）</label>
+            <input type="number" id="existingRemAct" min="0" max="90" placeholder="留空自动推算"/>
+          </div>
+        </div>
+
+        <div class="field" style="margin-top:8px;">
+          <label>本自然月交通卡已累计地铁消费（元，满90元后9折）</label>
+          <input type="number" id="initialMonthSpend" min="0" max="500" step="0.5" value="0"/>
+        </div>
+      </div>
+    </details>
+
+    <!-- 折叠 4：循环出行 & 单次临时行程 -->
+    <details class="acc" id="accExtra">
+      <summary>
+        <span>4. 额外出行（循环 / 单次 / 请假）</span>
+        <span class="sum-right" id="extraSummaryTag">0 项</span>
+      </summary>
+      <div class="acc-body">
+        <div style="font-weight:700;font-size:12.5px;margin-bottom:6px;">循环周期出行（如每周六/每N天）</div>
+        <div class="item-list" id="recurringList"></div>
+        <div style="background:var(--card-2);border:1px dashed var(--line);border-radius:10px;padding:9px;margin-bottom:12px;">
+          <div class="row2 field">
+            <div><label>备注名称</label><input type="text" id="recName" placeholder="如：周末逛街/健身"/></div>
+            <div>
+              <label>周期类型</label>
+              <select id="recKind" class="ctrl">
+                <option value="weekdays">按每周星期几</option>
+                <option value="every_n_days">每隔 N 天</option>
+              </select>
+            </div>
+          </div>
+          <div id="recWeekWrap" class="field">
+            <div class="chips" id="recWeekChips">
+              <button type="button" class="chip" data-w="0">一</button>
+              <button type="button" class="chip" data-w="1">二</button>
+              <button type="button" class="chip" data-w="2">三</button>
+              <button type="button" class="chip" data-w="3">四</button>
+              <button type="button" class="chip" data-w="4">五</button>
+              <button type="button" class="chip on" data-w="5">六</button>
+              <button type="button" class="chip" data-w="6">日</button>
+            </div>
+          </div>
+          <div id="recIntervalWrap" class="hidden row2 field">
+            <div><label>每隔几天</label><input type="number" id="recInterval" min="1" max="60" value="7"/></div>
+            <div><label>起始日</label><input type="date" id="recAnchor"/></div>
+          </div>
+          <div class="row3 field">
+            <div><label>地铁趟数</label><input type="number" id="recTrips" min="1" max="10" value="2"/></div>
+            <div><label>地铁单程票价(元)</label><input type="number" id="recFare" min="1" max="30" step="0.5" value="5"/></div>
+            <div><label>每趟配公交(次)</label><input type="number" id="recBusCount" min="0" max="3" value="0"/></div>
+          </div>
+          <button class="btn" id="btnAddRecurring" type="button" style="width:100%;">+ 添加循环出行</button>
+        </div>
+
+        <div style="font-weight:700;font-size:12.5px;margin-bottom:6px;">单次行程 / 请假覆盖（也可直接点日历任意一天添加）</div>
+        <div class="item-list" id="oneOffList"></div>
+        <div style="background:var(--card-2);border:1px dashed var(--line);border-radius:10px;padding:9px;">
+          <div class="row2 field">
+            <div><label>日期</label><input type="date" id="evDate"/></div>
+            <div>
+              <label>类型</label>
+              <select id="evAction" class="ctrl">
+                <option value="skip_commute">请假/居家（取消通勤）</option>
+                <option value="add_trips">临时加趟（叠加）</option>
+                <option value="replace_day">替换当天全部行程</option>
+              </select>
+            </div>
+          </div>
+          <div id="evTripInputs" class="hidden row3 field">
+            <div><label>地铁趟数</label><input type="number" id="evTrips" min="0" max="10" value="2"/></div>
+            <div><label>地铁单程票价(元)</label><input type="number" id="evFare" min="1" max="30" step="0.5" value="5"/></div>
+            <div><label>每趟配公交(次)</label><input type="number" id="evBusCount" min="0" max="3" value="0"/></div>
+          </div>
+          <div class="field"><label>备注</label><input type="text" id="evLabel" placeholder="如：年假/出差/聚餐"/></div>
+          <button class="btn" id="btnAddOneOff" type="button" style="width:100%;">+ 添加单次事件</button>
+        </div>
+      </div>
+    </details>
+
+    <!-- 折叠 5：策略约束与政策参数 -->
+    <details class="acc" id="accAdvanced">
+      <summary>
+        <span>5. 策略约束、规划周期 & 政策参数</span>
+        <span class="sum-right" id="advSummaryTag">默认365天·混选</span>
+      </summary>
+      <div class="acc-body">
+        <div class="row2 field">
+          <div>
+            <label>规划时长（天）</label>
+            <select id="horizonDays" class="ctrl">
+              <option value="90">近 3 个月（90天）</option>
+              <option value="180">近半年（180天）</option>
+              <option value="365" selected>近一年（365天）</option>
+            </select>
+          </div>
+          <div>
+            <label>次卡档位约束</label>
+            <select id="lockedTierId" class="ctrl">
+              <option value="">自动混选最优（推荐）</option>
+              <option value="p35">仅限 35次卡（190元）</option>
+              <option value="p45">仅限 45次卡（210元）</option>
+              <option value="p60">仅限 60次卡（270元）</option>
+              <option value="p90">仅限 90次卡（390元）</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="row3 field">
+          <div><label>满额门槛(元)</label><input type="number" id="polThreshold" value="90" step="1"/></div>
+          <div><label>满额折扣</label><input type="number" id="polDiscount" value="0.9" step="0.05" min="0.5" max="1"/></div>
+          <div><label>公交换乘减(元)</label><input type="number" id="polTransfer" value="1" step="0.5" min="0" max="5"/></div>
+        </div>
+
+        <div class="muted" id="metaDataInfo" style="margin-bottom:8px;">正在加载节假日与站点缓存状态…</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button class="btn" id="btnRefreshHolidays" type="button">刷新节假日API缓存</button>
+          <button class="btn" id="btnRefreshMetro" type="button">刷新上海地铁站点</button>
+        </div>
+      </div>
+    </details>
+  </div>
+
+  <!-- 右侧结果区 -->
+  <div class="right-col">
+    <!-- 方案对比卡片 -->
+    <div class="card">
+      <div class="card-title">
+        <span>方案对比（点击切换下方日历与统计）</span>
+        <span class="muted" id="calcTimeTag"></span>
+      </div>
+      <div class="strategy-grid" id="strategyGrid"></div>
+      <div id="tierBenchWrap" class="muted" style="font-size:11.5px;"></div>
+    </div>
+
+    <!-- KPI 统计 -->
+    <div class="card">
+      <div class="card-title">
+        <span id="activeStrategyTitle">方案核心统计</span>
+        <span class="badge ok" id="activeStrategyBadge">最省</span>
+      </div>
+      <div class="kpi-grid" id="kpiGrid"></div>
+      <div id="savingsBreakdown" class="muted" style="font-size:12px;"></div>
+    </div>
+
+    <!-- 交互日历 -->
+    <div class="card">
+      <div class="card-title">
+        <span>购卡 / 激活 / 每日刷卡策略日历</span>
+        <span class="muted">点击任意一天可查看详情或注入请假/加趟</span>
+      </div>
+      <div class="cal-toolbar">
+        <div style="display:flex;align-items:center;gap:6px;">
+          <button class="btn" id="btnPrevMonth" type="button">◀</button>
+          <strong id="calMonthLabel" style="min-width:86px;text-align:center;"></strong>
+          <button class="btn" id="btnNextMonth" type="button">▶</button>
+        </div>
+        <div class="month-pills" id="monthPills"></div>
+      </div>
+      <div class="cal-legend">
+        <span><i class="dot" style="background:var(--pass);"></i>次卡</span>
+        <span><i class="dot" style="background:var(--cardpay);"></i>交通卡</span>
+        <span><i class="dot" style="background:var(--mixed);"></i>当天混用</span>
+        <span><i class="dot" style="background:var(--ok);"></i>购/激活次卡</span>
+        <span><i class="dot" style="background:var(--danger);"></i>到期/休</span>
+      </div>
+      <div class="cal-grid" id="calGrid"></div>
+    </div>
+
+    <!-- 购卡与激活时间轴 -->
+    <div class="card">
+      <div class="card-title">
+        <span>次卡购买与激活计划表</span>
+        <span class="muted">购卡后 7 天内须激活 · 激活起 31 天有效</span>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;background:var(--card-2);border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin-bottom:10px;font-size:12px;">
+        <label class="check-row" style="margin:0;"><input type="checkbox" id="icsActivate" checked/> 激活新卡提醒</label>
+        <label class="check-row" style="margin:0;"><input type="checkbox" id="icsSwitch" checked/> 变更刷卡方式提醒</label>
+        <span>提前 <input type="number" id="icsAdvance" min="0" max="14" value="0" style="width:52px;height:28px;padding:0 6px;"/> 天</span>
+        <span>时间 <input type="time" id="icsTime" value="06:00" style="width:94px;height:28px;padding:0 6px;border:1px solid var(--line);border-radius:6px;background:var(--card);"/></span>
+        <button class="btn primary" id="btnExportIcs" type="button" style="height:28px;margin-left:auto;">导出 .ics 手机日历提醒</button>
+      </div>
+      <div class="tbl-wrap">
+        <table id="passScheduleTable">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>卡种</th>
+              <th>建议购买窗口</th>
+              <th>建议激活日</th>
+              <th>结束日 / 状态</th>
+              <th>预计使用</th>
+              <th>折合单价</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- 自然月统计 -->
+    <div class="card">
+      <div class="card-title">
+        <span>各自然月交通成本与次数明细</span>
+      </div>
+      <div class="tbl-wrap">
+        <table id="monthlyTable">
+          <thead>
+            <tr>
+              <th>月份</th>
+              <th>出行天</th>
+              <th>次卡趟</th>
+              <th>交通卡趟</th>
+              <th>公交段</th>
+              <th>买卡费</th>
+              <th>地铁卡费</th>
+              <th>公交费</th>
+              <th>月总计</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 日期详情与快速微调弹窗 -->
+<div class="modal-bg" id="dayModalBg">
+  <div class="modal">
+    <div class="modal-head">
+      <h3 id="dayModalTitle">日期详情</h3>
+      <button class="close-x" id="dayModalClose" type="button">&times;</button>
+    </div>
+    <div id="dayModalMeta" class="muted" style="margin-bottom:10px;"></div>
+    <div id="dayModalTrips"></div>
+
+    <div style="border-top:1px solid var(--line);margin-top:12px;padding-top:12px;">
+      <div style="font-weight:700;font-size:13px;margin-bottom:8px;">快速注入当天变动并立即重算</div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;">
+        <button class="btn danger" id="btnDaySkip" type="button">标记请假/不出门</button>
+        <button class="btn" id="btnDayClearEv" type="button">清除当天自定义事件</button>
+      </div>
+      <div class="row3 field">
+        <div><label>加地铁趟数</label><input type="number" id="mAddTrips" min="1" max="10" value="2"/></div>
+        <div><label>地铁单程票价(元)</label><input type="number" id="mAddFare" min="1" max="30" step="0.5" value="5"/></div>
+        <div><label>每趟配公交(次)</label><input type="number" id="mAddBus" min="0" max="3" value="0"/></div>
+      </div>
+      <div class="row2">
+        <input type="text" id="mAddLabel" placeholder="备注（如：看电影/见客户）"/>
+        <button class="btn primary" id="btnDayAddTrip" type="button">+ 注入临时行程并重算</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 点赞作者（牛马围栏）弹窗 -->
+<div class="modal-bg" id="likeModalBg">
+  <div class="modal">
+    <div class="modal-head">
+      <h3>🐮🐴 点赞作者 · 投喂牛马</h3>
+      <button class="close-x" id="likeModalClose" type="button">&times;</button>
+    </div>
+    <div class="w-pasture" id="wPasture">
+      <span style="position:absolute;left:18px;top:8px;font-size:20px;">☁️</span>
+      <span style="position:absolute;right:24px;top:8px;font-size:20px;">☀️</span>
+      <div class="w-rail" style="top:42px;"></div>
+      <div class="w-rail" style="top:54px;"></div>
+      <div class="w-track" style="top:64px;"><div class="w-mover w-cow" id="wCow">🐮</div></div>
+      <div class="w-track" style="top:116px;"><div class="w-mover w-horse" id="wHorse">🐴</div></div>
+    </div>
+    <div id="wLikeSpeech" style="background:var(--card-2);border:1px solid var(--line);border-radius:10px;padding:9px 11px;font-size:12.5px;margin-bottom:8px;">
+      🐮🐴 点击围栏里散步的牛或马，每点 10 次冒出一颗爱心送给作者（点太快牛马会生气哦~）
+    </div>
+    <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px;">
+      <span class="muted">距下一颗爱心</span>
+      <strong id="wLikeStep" style="color:#e11d48;">0 / 10</strong>
+    </div>
+    <div style="height:9px;background:var(--line);border-radius:999px;overflow:hidden;margin-bottom:10px;">
+      <div id="wLikeProg" style="height:100%;width:0%;background:linear-gradient(90deg,#f43f5e,#ec4899);transition:width .18s;"></div>
+    </div>
+    <div class="row2">
+      <div class="kpi"><div class="k-lbl">我送出的爱心</div><div class="k-val" style="color:#e11d48;" id="wMyHearts">❤️ 0</div></div>
+      <div class="kpi"><div class="k-lbl">作者累计收到爱心</div><div class="k-val" style="color:#7c3aed;" id="wTotalHearts">💖 0</div></div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+
+  let state = {
+    today: "",
+    fareMode: "fare",
+    existingMode: "none",
+    recurringRules: [],
+    oneOffEvents: [],
+    currentProfileId: "",
+    currentProfileName: "",
+    pendingProjection: null,
+    lastResult: null,
+    activeStrategyId: "optimal_mix",
+    activeMonth: "",
+    modalDate: "",
+  };
+
+  function toast(msg) {
+    const el = $("toast");
+    el.textContent = msg;
+    el.classList.add("show");
+    clearTimeout(el._t);
+    el._t = setTimeout(() => el.classList.remove("show"), 2600);
+  }
+
+  async function api(path, opts) {
+    const r = await fetch("./api" + path, opts);
+    return await r.json();
+  }
+
+  function fmtY(v) {
+    return "¥" + Number(v || 0).toFixed(1).replace(/\.0$/, "");
+  }
+
+  // --- Segmented & Chip UI helpers ---
+  function setFareMode(mode) {
+    state.fareMode = mode;
+    document.querySelectorAll("#fareModeSeg button").forEach((b) => {
+      b.classList.toggle("on", b.dataset.val === mode);
+    });
+    $("fareDirectBox").classList.toggle("hidden", mode !== "fare");
+    $("fareStationBox").classList.toggle("hidden", mode !== "station");
+  }
+
+  function setExistingMode(mode) {
+    state.existingMode = mode;
+    document.querySelectorAll("#existingModeSeg button").forEach((b) => {
+      b.classList.toggle("on", b.dataset.val === mode);
+    });
+    $("exByExpiryBox").classList.toggle("hidden", mode !== "by_expiry");
+    $("exByActivationBox").classList.toggle("hidden", mode !== "by_activation");
+    updateSummaryTags();
+  }
+
+  function updateCommuteModeUI() {
+    const m = $("commuteMode").value;
+    $("customWeekdaysBox").classList.toggle("hidden", m !== "custom_weekdays");
+    $("everyNBox").classList.toggle("hidden", m !== "every_n_days");
+  }
+
+  function updateBusUI() {
+    const on = $("busEnabled").checked;
+    const det = $("busDetailedMode").checked;
+    $("busFields").classList.toggle("hidden", !on);
+    $("busDetailedBox").classList.toggle("hidden", !det);
+    $("busSimpleCountWrap").classList.toggle("hidden", det);
+    $("busCoupledWrap").classList.toggle("hidden", det);
+    updateSummaryTags();
+  }
+
+  function updateSummaryTags() {
+    if ($("busEnabled").checked) {
+      const bf = $("busFare").value;
+      if ($("busDetailedMode").checked) {
+        $("busSummaryTag").textContent = `精细拆分 · ¥${bf}/次`;
+      } else {
+        const cTag = $("busTransferCoupled").checked ? "120分换乘" : "独立不耦合";
+        $("busSummaryTag").textContent = `每趟配${$("busCountPerMetro").value}次 · ${cTag}`;
+      }
+    } else {
+      $("busSummaryTag").textContent = "未开启";
+    }
+
+    if (state.existingMode === "none") {
+      const m = parseFloat($("initialMonthSpend").value || "0");
+      $("existingSummaryTag").textContent = m > 0 ? `本月已累¥${m}` : "无已有次卡";
+    } else if (state.existingMode === "by_expiry") {
+      $("existingSummaryTag").textContent = `到期 ${$("existingExpiryDate").value || "未填"}`;
+    } else {
+      $("existingSummaryTag").textContent = `激活 ${$("existingActivationDate").value || "未填"}`;
+    }
+
+    $("extraSummaryTag").textContent = `${state.recurringRules.length}循环 / ${state.oneOffEvents.length}单次`;
+    const lockTxt = $("lockedTierId").value ? $("lockedTierId").selectedOptions[0].textContent : "混选";
+    $("advSummaryTag").textContent = `${$("horizonDays").value}天 · ${lockTxt}`;
+  }
+
+  // --- Station autocomplete ---
+  function setupAutocomplete(inputEl, listEl) {
+    let timer = null;
+    async function search() {
+      const q = inputEl.value.trim();
+      const res = await api("/stations?q=" + encodeURIComponent(q) + "&limit=20");
+      if (!res.ok) return;
+      listEl.innerHTML = "";
+      (res.stations || []).forEach((st) => {
+        const div = document.createElement("div");
+        div.className = "ac-item";
+        div.innerHTML = `<strong>${st.name}</strong><span class="ac-lines">${(st.lines || []).slice(0, 3).join("/")}</span>`;
+        div.addEventListener("mousedown", (e) => {
+          e.preventDefault();
+          inputEl.value = st.name;
+          listEl.classList.remove("open");
+          tryEstimateStationFare();
+        });
+        listEl.appendChild(div);
+      });
+      listEl.classList.toggle("open", (res.stations || []).length > 0);
+    }
+    inputEl.addEventListener("input", () => {
+      clearTimeout(timer);
+      timer = setTimeout(search, 160);
+    });
+    inputEl.addEventListener("focus", search);
+    inputEl.addEventListener("blur", () => setTimeout(() => listEl.classList.remove("open"), 180));
+  }
+
+  async function tryEstimateStationFare() {
+    const o = $("originStation").value.trim();
+    const d = $("destStation").value.trim();
+    const box = $("routeInfoBox");
+    if (!o || !d) {
+      box.classList.remove("show");
+      return;
+    }
+    const res = await api(`/fare?origin=${encodeURIComponent(o)}&dest=${encodeURIComponent(d)}`);
+    if (!res.ok) {
+      box.innerHTML = `<span style="color:var(--danger)">${res.error || "查询失败"}</span>`;
+      box.classList.add("show");
+      return;
+    }
+    $("baseFare").value = res.fare;
+    $("stationFareMirror").value = res.fare;
+    syncFareChips(res.fare);
+    const trTxt = (res.transfers && res.transfers.length) ? `（换乘：${res.transfers.join("、")}）` : "（直达）";
+    box.innerHTML = `
+      <div><strong>估算新票价：¥${res.fare}</strong> · 约 ${res.distance_km} km · ${res.stops} 站</div>
+      <div class="muted">${(res.lines_used || []).join(" → ")} ${trTxt}</div>
+      <div class="muted">${res.note || ""}</div>
+    `;
+    box.classList.add("show");
+  }
+
+  function syncFareChips(val) {
+    document.querySelectorAll("#fareQuickChips .chip").forEach((c) => {
+      c.classList.toggle("on", Number(c.dataset.f) === Number(val));
+    });
+  }
+
+  // --- Recurring & One-off lists ---
+  const WD_NAMES = ["一", "二", "三", "四", "五", "六", "日"];
+
+  function renderExtraLists() {
+    const rl = $("recurringList");
+    rl.innerHTML = "";
+    state.recurringRules.forEach((r, i) => {
+      const desc = r.kind === "weekdays"
+        ? `每周${(r.weekdays || []).map((w) => WD_NAMES[w]).join("/")}`
+        : `每${r.interval_days}天(自${r.anchor_date || "今"})`;
+      const busTxt = r.bus_count > 0 ? ` · 配${r.bus_count}次公交` : "";
+      const div = document.createElement("div");
+      div.className = "mini-item";
+      div.innerHTML = `
+        <div>
+          <div><strong>${r.name || "循环出行"}</strong> (${desc})</div>
+          <div class="meta">${r.trips}趟 × ¥${r.fare}${busTxt}</div>
+        </div>
+        <button class="btn danger" type="button" data-del-rec="${i}" style="height:26px;padding:0 8px;">删</button>
+      `;
+      rl.appendChild(div);
+    });
+
+    const ol = $("oneOffList");
+    ol.innerHTML = "";
+    const sortedEvs = state.oneOffEvents.map((e, i) => ({ e, i })).sort((a, b) => (a.e.date || "").localeCompare(b.e.date || ""));
+    sortedEvs.forEach(({ e, i }) => {
+      let desc = "";
+      if (e.action === "skip_commute") desc = "请假/取消通勤";
+      else if (e.action === "add_trips") desc = `加${e.trips}趟 × ¥${e.fare}` + (e.bus_count > 0 ? ` · 公交${e.bus_count}` : "");
+      else desc = `替换为${e.trips}趟 × ¥${e.fare}`;
+      const div = document.createElement("div");
+      div.className = "mini-item";
+      div.innerHTML = `
+        <div>
+          <div><strong>${e.date}</strong> · ${e.label || desc}</div>
+          <div class="meta">${desc}</div>
+        </div>
+        <button class="btn danger" type="button" data-del-ev="${i}" style="height:26px;padding:0 8px;">删</button>
+      `;
+      ol.appendChild(div);
+    });
+    updateSummaryTags();
+  }
+
+  // --- Collect & Apply Config ---
+  function collectConfig() {
+    const wds = [];
+    document.querySelectorAll("#weekdayChips .chip.on").forEach((c) => wds.push(Number(c.dataset.w)));
+    const fareVal = state.fareMode === "station"
+      ? parseFloat($("stationFareMirror").value || $("baseFare").value || "6")
+      : parseFloat($("baseFare").value || "6");
+    const remVal = state.existingMode === "by_expiry"
+      ? $("existingRemExpiry").value
+      : $("existingRemAct").value;
+
+    return {
+      start_date: $("startDate").value || state.today,
+      horizon_days: Number($("horizonDays").value || 365),
+      fare_mode: state.fareMode,
+      base_fare: fareVal,
+      base_fare_override: true,
+      origin_station: $("originStation").value.trim(),
+      dest_station: $("destStation").value.trim(),
+      commute_mode: $("commuteMode").value,
+      custom_weekdays: wds,
+      follow_holidays: $("followHolidays").checked,
+      include_makeup_workdays: $("includeMakeup").checked,
+      commute_cycle_days: Number($("commuteCycleDays").value || 2),
+      commute_cycle_anchor: $("commuteCycleAnchor").value || $("startDate").value || state.today,
+      commute_trips_per_day: Number($("commuteTrips").value || 0),
+      bus_enabled: $("busEnabled").checked,
+      bus_fare: parseFloat($("busFare").value || "2"),
+      bus_mode: $("busDetailedMode").checked ? "detailed" : "simple",
+      bus_count_per_metro: Number($("busCountPerMetro").value || 0),
+      bus_transfer_coupled: $("busTransferCoupled").checked,
+      outbound_bus_before: Number($("outBusBefore").value || 0),
+      outbound_bus_before_transfer: $("outBusBeforeTr").checked,
+      outbound_bus_after: Number($("outBusAfter").value || 0),
+      outbound_bus_after_transfer: $("outBusAfterTr").checked,
+      return_bus_before: Number($("retBusBefore").value || 0),
+      return_bus_before_transfer: $("retBusBeforeTr").checked,
+      return_bus_after: Number($("retBusAfter").value || 0),
+      return_bus_after_transfer: $("retBusAfterTr").checked,
+      standalone_bus_per_day: Number($("standaloneBusPerDay").value || 0),
+      existing_pass_mode: state.existingMode,
+      existing_expiry_date: $("existingExpiryDate").value || "",
+      existing_tier_id: $("existingTierId").value || "p45",
+      existing_activation_date: $("existingActivationDate").value || "",
+      existing_remaining_rides: remVal === "" ? null : Number(remVal),
+      initial_month_spend: parseFloat($("initialMonthSpend").value || "0"),
+      recurring_rules: state.recurringRules,
+      one_off_events: state.oneOffEvents,
+      locked_tier_id: $("lockedTierId").value || "",
+      policy: {
+        monthly_threshold: parseFloat($("polThreshold").value || "90"),
+        monthly_discount: parseFloat($("polDiscount").value || "0.9"),
+        bus_transfer_discount: parseFloat($("polTransfer").value || "1"),
+      },
+    };
+  }
+
+  function applyConfig(cfg) {
+    if (!cfg || typeof cfg !== "object") return;
+    setFareMode(cfg.fare_mode || "fare");
+    if (cfg.base_fare != null) {
+      $("baseFare").value = cfg.base_fare;
+      $("stationFareMirror").value = cfg.base_fare;
+      syncFareChips(cfg.base_fare);
+    }
+    $("originStation").value = cfg.origin_station || "";
+    $("destStation").value = cfg.dest_station || "";
+    if (cfg.fare_mode === "station" && cfg.origin_station && cfg.dest_station) {
+      tryEstimateStationFare();
+    }
+    $("commuteMode").value = cfg.commute_mode || "legal_workday";
+    updateCommuteModeUI();
+    const wset = new Set(cfg.custom_weekdays || [0, 1, 2, 3, 4]);
+    document.querySelectorAll("#weekdayChips .chip").forEach((c) => {
+      c.classList.toggle("on", wset.has(Number(c.dataset.w)));
+    });
+    $("followHolidays").checked = cfg.follow_holidays !== false;
+    $("includeMakeup").checked = cfg.include_makeup_workdays !== false;
+    $("commuteCycleDays").value = cfg.commute_cycle_days || 2;
+    $("commuteCycleAnchor").value = cfg.commute_cycle_anchor || state.today;
+    $("commuteTrips").value = cfg.commute_trips_per_day != null ? cfg.commute_trips_per_day : 2;
+    $("startDate").value = cfg.start_date || state.today;
+    $("horizonDays").value = String(cfg.horizon_days || 365);
+
+    $("busEnabled").checked = !!cfg.bus_enabled;
+    $("busFare").value = cfg.bus_fare != null ? cfg.bus_fare : 2;
+    $("busDetailedMode").checked = cfg.bus_mode === "detailed";
+    $("busCountPerMetro").value = cfg.bus_count_per_metro != null ? cfg.bus_count_per_metro : 1;
+    $("busTransferCoupled").checked = cfg.bus_transfer_coupled !== false;
+    $("outBusBefore").value = cfg.outbound_bus_before != null ? cfg.outbound_bus_before : 1;
+    $("outBusBeforeTr").checked = cfg.outbound_bus_before_transfer !== false;
+    $("outBusAfter").value = cfg.outbound_bus_after != null ? cfg.outbound_bus_after : 0;
+    $("outBusAfterTr").checked = cfg.outbound_bus_after_transfer !== false;
+    $("retBusBefore").value = cfg.return_bus_before != null ? cfg.return_bus_before : 0;
+    $("retBusBeforeTr").checked = cfg.return_bus_before_transfer !== false;
+    $("retBusAfter").value = cfg.return_bus_after != null ? cfg.return_bus_after : 1;
+    $("retBusAfterTr").checked = cfg.return_bus_after_transfer !== false;
+    $("standaloneBusPerDay").value = cfg.standalone_bus_per_day != null ? cfg.standalone_bus_per_day : 0;
+    updateBusUI();
+
+    setExistingMode(cfg.existing_pass_mode || "none");
+    $("existingExpiryDate").value = cfg.existing_expiry_date || "";
+    $("existingTierId").value = cfg.existing_tier_id || "p45";
+    $("existingActivationDate").value = cfg.existing_activation_date || "";
+    const remStr = cfg.existing_remaining_rides != null ? String(cfg.existing_remaining_rides) : "";
+    $("existingRemExpiry").value = remStr;
+    $("existingRemAct").value = remStr;
+    $("initialMonthSpend").value = cfg.initial_month_spend != null ? cfg.initial_month_spend : 0;
+
+    state.recurringRules = Array.isArray(cfg.recurring_rules) ? cfg.recurring_rules : [];
+    state.oneOffEvents = Array.isArray(cfg.one_off_events) ? cfg.one_off_events : [];
+    renderExtraLists();
+
+    $("lockedTierId").value = cfg.locked_tier_id || "";
+    if (cfg.policy) {
+      if (cfg.policy.monthly_threshold != null) $("polThreshold").value = cfg.policy.monthly_threshold;
+      if (cfg.policy.monthly_discount != null) $("polDiscount").value = cfg.policy.monthly_discount;
+      if (cfg.policy.bus_transfer_discount != null) $("polTransfer").value = cfg.policy.bus_transfer_discount;
+    }
+    updateSummaryTags();
+  }
+
+  // --- Calculate & Render ---
+  async function calculate() {
+    const btn = $("btnCalc");
+    btn.disabled = true;
+    btn.textContent = "计算最优方案中…";
+    const t0 = performance.now();
+    try {
+      const cfg = collectConfig();
+      const res = await api("/calculate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(cfg),
+      });
+      if (!res.ok) {
+        toast("计算失败：" + (res.error || "未知错误"));
+        return;
+      }
+      state.lastResult = res;
+      if (!res.strategies.find((s) => s.id === state.activeStrategyId)) {
+        state.activeStrategyId = res.default_strategy_id || res.strategies[0].id;
+      }
+      const ms = Math.round(performance.now() - t0);
+      $("calcTimeTag").textContent = `${res.start_date} ~ ${res.end_date} · 耗时 ${ms}ms`;
+      renderStrategies();
+      renderActiveStrategy();
+    } catch (e) {
+      toast("请求失败：" + e.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "🚀 计算近一年最优方案";
+    }
+  }
+
+  function getActiveStrategy() {
+    if (!state.lastResult) return null;
+    return state.lastResult.strategies.find((s) => s.id === state.activeStrategyId)
+      || state.lastResult.strategies[0];
+  }
+
+  function renderStrategies() {
+    const grid = $("strategyGrid");
+    grid.innerHTML = "";
+    const list = state.lastResult.strategies || [];
+    list.forEach((s) => {
+      const div = document.createElement("div");
+      div.className = "strat-card" + (s.id === state.activeStrategyId ? " active" : "");
+      const diffMo = s.diff_monthly_vs_default;
+      const diff = s.diff_vs_default;
+      let diffHtml = "";
+      if (Math.abs(diffMo) < 0.01) {
+        diffHtml = `<div class="strat-diff best">✓ 当前月均最省</div>`;
+      } else if (diffMo > 0) {
+        diffHtml = `<div class="strat-diff more">月均多花 +¥${diffMo.toFixed(1)}（折合年 +¥${diff.toFixed(1)}）</div>`;
+      } else {
+        diffHtml = `<div class="strat-diff best">月均可再省 ¥${Math.abs(diffMo).toFixed(1)}</div>`;
+      }
+      const spanTag = s.stats.extended_days > 0
+        ? `顺延至${s.stats.horizon_days}天(${s.stats.months_equiv}月) ¥${s.stats.total_cost.toFixed(0)}`
+        : `${s.stats.horizon_days}天 ¥${s.stats.total_cost.toFixed(0)}`;
+      const badgesHtml = (s.badges || [s.badge]).map((b) =>
+        `<span class="badge ${b === '最省' || b === '默认' || b === '省心' ? 'ok' : ''}">${b}</span>`
+      ).join("");
+      div.innerHTML = `
+        <div class="strat-head">
+          <span class="strat-name">${s.name}</span>
+          <span class="strat-badges">${badgesHtml}</span>
+        </div>
+        <div>
+          <div class="strat-cost">¥${s.stats.avg_monthly_cost.toFixed(1)}<span style="font-size:12px;font-weight:500;color:var(--muted)">/月</span></div>
+          <div class="strat-sub">${spanTag} · 买卡 ${s.stats.passes_bought} 张</div>
+          <div class="strat-sub">${s.subtitle}</div>
+        </div>
+        ${diffHtml}
+      `;
+      div.addEventListener("click", () => {
+        state.activeStrategyId = s.id;
+        renderStrategies();
+        renderActiveStrategy();
+      });
+      grid.appendChild(div);
+    });
+
+    const tb = state.lastResult.tier_benchmarks || [];
+    if (tb.length) {
+      $("tierBenchWrap").innerHTML = "单档无缝连开参考：" + tb.map((b) =>
+        `<span style="margin-right:10px;">${b.tier_name} <strong>¥${b.total_cost.toFixed(0)}</strong> (差额 ${b.diff_vs_default >= 0 ? '+' : ''}¥${b.diff_vs_default.toFixed(0)})</span>`
+      ).join("");
+    }
+  }
+
+  function renderActiveStrategy() {
+    const s = getActiveStrategy();
+    if (!s) return;
+    const st = s.stats;
+    $("activeStrategyTitle").textContent = s.name + " · 统计";
+    $("activeStrategyBadge").textContent = s.badge;
+
+    const tierDist = Object.entries(st.tier_counts || {}).map(([k, v]) => `${k}×${v}`).join("、") || "不买次卡";
+    $("kpiGrid").innerHTML = `
+      <div class="kpi">
+        <div class="k-lbl">平均单月交通成本</div>
+        <div class="k-val" style="color:var(--accent)">¥${st.avg_monthly_cost.toFixed(1)}</div>
+        <div class="k-sub">${st.horizon_days}天总计 ¥${st.total_cost.toFixed(1)}</div>
+      </div>
+      <div class="kpi">
+        <div class="k-lbl">次卡购买支出</div>
+        <div class="k-val" style="color:var(--pass)">¥${st.pass_purchase_cost.toFixed(0)}</div>
+        <div class="k-sub">${tierDist}</div>
+      </div>
+      <div class="kpi">
+        <div class="k-lbl">交通卡 + 公交现金</div>
+        <div class="k-val" style="color:var(--cardpay)">¥${(st.metro_card_cost + st.bus_cost).toFixed(1)}</div>
+        <div class="k-sub">地铁卡 ¥${st.metro_card_cost.toFixed(1)} · 公交 ¥${st.bus_cost.toFixed(1)}</div>
+      </div>
+      <div class="kpi">
+        <div class="k-lbl">交通总次数统计</div>
+        <div class="k-val">${st.total_metro_rides} 趟地铁</div>
+        <div class="k-sub">次卡 ${st.pass_rides} / 卡 ${st.card_rides} · 公交 ${st.bus_legs} 次</div>
+      </div>
+    `;
+    $("savingsBreakdown").innerHTML =
+      `单次地铁折合均价 <strong>¥${st.avg_per_metro_ride.toFixed(2)}</strong> · ` +
+      `已享公交换乘优惠 <strong>¥${st.transfer_saved.toFixed(1)}</strong> · ` +
+      `已享自然月满额9折 <strong>¥${st.month_disc_saved.toFixed(1)}</strong>`;
+
+    // Pass schedule table
+    const pbody = $("passScheduleTable").querySelector("tbody");
+    pbody.innerHTML = "";
+    const psList = s.passes_schedule || [];
+    if (!psList.length) {
+      pbody.innerHTML = `<tr><td colspan="7" class="muted" style="text-align:center;padding:16px;">该方案无需购买次卡，全程刷交通卡/乘车码更省钱。</td></tr>`;
+    } else {
+      psList.forEach((p) => {
+        const tr = document.createElement("tr");
+        const buyWin = p.is_existing ? "已有持卡" : `${p.buy_earliest} ~ ${p.activate_date}`;
+        const endBadge = p.exhausted_early
+          ? `<span class="badge mixed">提前用尽</span>`
+          : `<span class="badge">${p.natural_expiry === p.end_date ? "自然到期" : "规划截止"}</span>`;
+        tr.innerHTML = `
+          <td>${p.seq}</td>
+          <td><strong>${p.tier_name}</strong> ${p.is_existing ? "" : `¥${p.price}`}</td>
+          <td>${buyWin}</td>
+          <td><strong style="color:var(--ok)">${p.activate_date}</strong></td>
+          <td>${p.end_date} ${endBadge}</td>
+          <td>${p.rides_used} / ${p.rides_total} 次${p.rides_wasted > 0 ? ` <span class="muted">(剩${p.rides_wasted})</span>` : ""}</td>
+          <td>${p.is_existing ? "-" : `¥${p.effective_unit_price.toFixed(2)}/次`}</td>
+        `;
+        pbody.appendChild(tr);
+      });
+    }
+
+    // Monthly table
+    const mbody = $("monthlyTable").querySelector("tbody");
+    mbody.innerHTML = "";
+    (s.monthly_summary || []).forEach((m) => {
+      const tr = document.createElement("tr");
+      tr.innerHTML = `
+        <td><strong>${m.month}</strong></td>
+        <td>${m.travel_days}天</td>
+        <td>${m.pass_rides}</td>
+        <td>${m.card_rides}</td>
+        <td>${m.bus_legs}</td>
+        <td>¥${m.pass_cost.toFixed(0)}</td>
+        <td>¥${m.metro_cash.toFixed(1)}</td>
+        <td>¥${m.bus_cash.toFixed(1)}</td>
+        <td><strong>¥${m.total_cost.toFixed(1)}</strong></td>
+      `;
+      mbody.appendChild(tr);
+    });
+
+    // Calendar months
+    const months = (s.monthly_summary || []).map((x) => x.month);
+    if (!months.includes(state.activeMonth)) {
+      state.activeMonth = months[0] || "";
+    }
+    renderCalendar(s, months);
+  }
+
+  function renderCalendar(s, months) {
+    const pills = $("monthPills");
+    pills.innerHTML = "";
+    months.forEach((mk) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = mk.slice(2);
+      b.className = mk === state.activeMonth ? "on" : "";
+      b.addEventListener("click", () => {
+        state.activeMonth = mk;
+        renderCalendar(s, months);
+      });
+      pills.appendChild(b);
+    });
+
+    $("calMonthLabel").textContent = state.activeMonth || "-";
+    const mIdx = months.indexOf(state.activeMonth);
+    $("btnPrevMonth").disabled = mIdx <= 0;
+    $("btnNextMonth").disabled = mIdx < 0 || mIdx >= months.length - 1;
+
+    const grid = $("calGrid");
+    grid.innerHTML = "";
+    ["一", "二", "三", "四", "五", "六", "日"].forEach((w) => {
+      const h = document.createElement("div");
+      h.className = "cal-dow";
+      h.textContent = "周" + w;
+      grid.appendChild(h);
+    });
+
+    const mDays = (s.calendar || []).filter((d) => d.month === state.activeMonth);
+    if (!mDays.length) return;
+
+    const firstDay = mDays[0];
+    const [yy, mm] = state.activeMonth.split("-").map(Number);
+    const totalDaysInMonth = new Date(yy, mm, 0).getDate();
+    const firstDow = (new Date(yy, mm - 1, 1).getDay() + 6) % 7; // Mon=0
+    const byDate = {};
+    mDays.forEach((d) => { byDate[d.date] = d; });
+
+    for (let i = 0; i < firstDow; i++) {
+      const emp = document.createElement("div");
+      emp.className = "cal-cell empty";
+      grid.appendChild(emp);
+    }
+
+    for (let dayNum = 1; dayNum <= totalDaysInMonth; dayNum++) {
+      const ds = `${yy}-${String(mm).padStart(2, "0")}-${String(dayNum).padStart(2, "0")}`;
+      const cd = byDate[ds];
+      const cell = document.createElement("div");
+      if (!cd) {
+        cell.className = "cal-cell";
+        cell.style.opacity = "0.35";
+        cell.style.cursor = "default";
+        cell.innerHTML = `<div class="c-top"><span class="c-day">${dayNum}</span></div><div class="c-bot"><span>区间外</span></div>`;
+        grid.appendChild(cell);
+        continue;
+      }
+
+      cell.className = `cal-cell mode-${cd.day_mode}` + (ds === state.today ? " is-today" : "");
+
+      let htagHtml = "";
+      if (cd.holiday_tag === "休") htagHtml = `<span class="c-htag off">${cd.holiday_name ? cd.holiday_name.slice(0,2) : "休"}</span>`;
+      else if (cd.holiday_tag === "班") htagHtml = `<span class="c-htag work">班</span>`;
+
+      const flags = [];
+      (cd.pass_events || []).forEach((ev) => {
+        if (ev.type === "activate") flags.push(`<span class="c-flag act">激${ev.tier_name.replace("次卡","")}</span>`);
+        else if (ev.type === "existing") flags.push(`<span class="c-flag act">持卡</span>`);
+        else if (ev.type === "expire") flags.push(`<span class="c-flag exp">到期</span>`);
+        else if (ev.type === "exhaust") flags.push(`<span class="c-flag exh">用尽</span>`);
+      });
+      if (cd.notes && cd.notes.length) {
+        flags.push(`<span class="c-flag note">${cd.notes[0].slice(0, 4)}</span>`);
+      }
+
+      let rideTxt = "";
+      if (cd.day_mode === "pass") rideTxt = `次${cd.pass_rides}`;
+      else if (cd.day_mode === "card") rideTxt = `卡${cd.card_rides}`;
+      else if (cd.day_mode === "mixed") rideTxt = `次${cd.pass_rides}卡${cd.card_rides}`;
+      if (cd.bus_legs > 0) rideTxt += `公${cd.bus_legs}`;
+
+      const spend = cd.cash_cost + cd.pass_purchase_cost;
+      const spendTxt = spend > 0 ? `<span class="c-cost">${fmtY(spend)}</span>` : "";
+
+      cell.innerHTML = `
+        <div class="c-top"><span class="c-day">${dayNum}</span>${htagHtml}</div>
+        <div class="c-flags">${flags.join("")}</div>
+        <div class="c-bot"><span>${rideTxt}</span>${spendTxt}</div>
+      `;
+      cell.addEventListener("click", () => openDayModal(cd));
+      grid.appendChild(cell);
+    }
+  }
+
+  // --- Day detail & quick injection modal ---
+  function openDayModal(cd) {
+    state.modalDate = cd.date;
+    $("dayModalTitle").textContent = `${cd.date}（周${WD_NAMES[cd.weekday]}）`;
+    const parts = [];
+    if (cd.holiday_name) parts.push(`${cd.holiday_name}(${cd.holiday_tag || ""})`);
+    if (cd.active_pass_name) parts.push(`持卡：${cd.active_pass_name}（日终剩 ${cd.pass_remaining_after} 次）`);
+    if (cd.pass_purchase_cost > 0) parts.push(`当日购卡 ¥${cd.pass_purchase_cost}`);
+    $("dayModalMeta").textContent = parts.join(" · ") || "普通日期（无持卡）";
+
+    const list = $("dayModalTrips");
+    list.innerHTML = "";
+    if (!cd.trips || !cd.trips.length) {
+      list.innerHTML = `<div class="muted" style="padding:8px 0;">当天无规划地铁行程。</div>`;
+    } else {
+      cd.trips.forEach((tr, i) => {
+        const isPass = tr.method === "pass";
+        const busCnt = (tr.bus_before || 0) + (tr.bus_after || 0);
+        const busTxt = busCnt > 0 ? ` + 公交${busCnt}段(¥${tr.bus_cash.toFixed(1)})` : "";
+        const div = document.createElement("div");
+        div.className = "trip-row";
+        div.innerHTML = `
+          <div>
+            <div><strong>#${i + 1} ${tr.label || "地铁"}</strong> · 原价 ¥${tr.fare}${busTxt}</div>
+            <div class="muted">当月卡累计至 ¥${tr.m_after.toFixed(1)}${tr.transfer_saved > 0 ? ` · 换乘省¥${tr.transfer_saved}` : ""}${tr.month_disc_saved > 0 ? ` · 9折省¥${tr.month_disc_saved}` : ""}</div>
+          </div>
+          <div style="text-align:right;">
+            <span class="badge ${isPass ? 'pass' : ''}">${isPass ? "用次卡" : "刷交通卡"}</span>
+            <div style="font-weight:700;margin-top:2px;">现金 ¥${tr.cash.toFixed(1)}</div>
+          </div>
+        `;
+        list.appendChild(div);
+      });
+    }
+
+    $("mAddFare").value = $("baseFare").value || 5;
+    $("mAddLabel").value = "";
+    $("dayModalBg").classList.add("open");
+  }
+
+  function closeDayModal() {
+    $("dayModalBg").classList.remove("open");
+  }
+
+  // --- Profiles ---
+  async function loadProfilesList(selectId) {
+    const res = await api("/profiles");
+    if (!res.ok) return;
+    const sel = $("profileSelect");
+    sel.innerHTML = `<option value="">-- 新建/临时配置 --</option>`;
+    (res.profiles || []).forEach((p) => {
+      const opt = document.createElement("option");
+      opt.value = p.id;
+      opt.textContent = p.name + (p.has_adopted_plan ? " ★" : "");
+      sel.appendChild(opt);
+    });
+    const target = selectId !== undefined ? selectId : (state.currentProfileId || res.last_profile_id || "");
+    if (target && [...sel.options].some((o) => o.value === target)) {
+      sel.value = target;
+      state.currentProfileId = target;
+    }
+  }
+
+  async function openProfile(pid, autoCalc = true) {
+    if (!pid) {
+      state.currentProfileId = "";
+      state.currentProfileName = "";
+      $("projectionBanner").classList.remove("show");
+      return;
+    }
+    const res = await api("/profiles/" + encodeURIComponent(pid));
+    if (!res.ok) {
+      toast(res.error || "载入档案失败");
+      return;
+    }
+    state.currentProfileId = res.profile.id;
+    state.currentProfileName = res.profile.name;
+    applyConfig(res.profile.config);
+    const proj = res.projection;
+    if (proj && proj.has_adopted_plan && proj.message) {
+      state.pendingProjection = proj;
+      $("projectionText").textContent = proj.message;
+      $("projectionBanner").classList.add("show");
+    } else {
+      state.pendingProjection = null;
+      $("projectionBanner").classList.remove("show");
+    }
+    toast(`已载入档案：${res.profile.name}`);
+    if (autoCalc) await calculate();
+  }
+
+  async function saveProfile(withAdoptedPlan) {
+    const defName = state.currentProfileName || "我的通勤方案";
+    const name = prompt(
+      withAdoptedPlan ? "采纳当前方案并保存进度，请输入档案名：" : "保存当前配置，请输入档案名：",
+      defName
+    );
+    if (name === null) return;
+    const trimmed = name.trim() || defName;
+    const body = {
+      id: state.currentProfileId || "",
+      name: trimmed,
+      config: collectConfig(),
+    };
+    if (withAdoptedPlan) {
+      const active = getActiveStrategy();
+      if (!active) {
+        toast("请先点击计算方案");
+        return;
+      }
+      body.adopted_plan = active;
+    }
+    const res = await api("/profiles", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) {
+      toast("保存失败：" + (res.error || ""));
+      return;
+    }
+    state.currentProfileId = res.id;
+    state.currentProfileName = res.name;
+    await loadProfilesList(res.id);
+    toast(withAdoptedPlan ? `已采纳方案并保存进度：${res.name}` : `已保存配置：${res.name}`);
+  }
+
+  // --- Wire events ---
+  document.querySelectorAll("#fareModeSeg button").forEach((b) => {
+    b.addEventListener("click", () => setFareMode(b.dataset.val));
+  });
+  document.querySelectorAll("#existingModeSeg button").forEach((b) => {
+    b.addEventListener("click", () => setExistingMode(b.dataset.val));
+  });
+  document.querySelectorAll("#fareQuickChips .chip").forEach((c) => {
+    c.addEventListener("click", () => {
+      $("baseFare").value = c.dataset.f;
+      $("stationFareMirror").value = c.dataset.f;
+      syncFareChips(c.dataset.f);
+    });
+  });
+  $("baseFare").addEventListener("input", () => {
+    $("stationFareMirror").value = $("baseFare").value;
+    syncFareChips($("baseFare").value);
+  });
+  $("stationFareMirror").addEventListener("input", () => {
+    $("baseFare").value = $("stationFareMirror").value;
+    syncFareChips($("stationFareMirror").value);
+  });
+
+  $("commuteMode").addEventListener("change", updateCommuteModeUI);
+  document.querySelectorAll("#weekdayChips .chip, #recWeekChips .chip").forEach((c) => {
+    c.addEventListener("click", () => c.classList.toggle("on"));
+  });
+
+  $("busEnabled").addEventListener("change", updateBusUI);
+  $("busDetailedMode").addEventListener("change", updateBusUI);
+  $("busTransferCoupled").addEventListener("change", updateSummaryTags);
+  ["busFare", "busCountPerMetro", "existingExpiryDate", "existingActivationDate", "initialMonthSpend", "horizonDays", "lockedTierId"].forEach((id) => {
+    $(id).addEventListener("change", updateSummaryTags);
+  });
+
+  $("recKind").addEventListener("change", () => {
+    const isW = $("recKind").value === "weekdays";
+    $("recWeekWrap").classList.toggle("hidden", !isW);
+    $("recIntervalWrap").classList.toggle("hidden", isW);
+  });
+
+  $("evAction").addEventListener("change", () => {
+    $("evTripInputs").classList.toggle("hidden", $("evAction").value === "skip_commute");
+  });
+
+  $("btnAddRecurring").addEventListener("click", () => {
+    const kind = $("recKind").value;
+    const wds = [];
+    document.querySelectorAll("#recWeekChips .chip.on").forEach((c) => wds.push(Number(c.dataset.w)));
+    if (kind === "weekdays" && !wds.length) {
+      toast("请至少选择一个星期");
+      return;
+    }
+    state.recurringRules.push({
+      id: "r_" + Date.now(),
+      name: $("recName").value.trim() || "循环出行",
+      enabled: true,
+      kind,
+      weekdays: wds,
+      interval_days: Number($("recInterval").value || 7),
+      anchor_date: $("recAnchor").value || $("startDate").value || state.today,
+      trips: Number($("recTrips").value || 2),
+      fare: parseFloat($("recFare").value || "5"),
+      bus_count: Number($("recBusCount").value || 0),
+    });
+    $("recName").value = "";
+    renderExtraLists();
+    calculate();
+  });
+
+  $("btnAddOneOff").addEventListener("click", () => {
+    const ds = $("evDate").value;
+    if (!ds) { toast("请选择日期"); return; }
+    const action = $("evAction").value;
+    state.oneOffEvents.push({
+      id: "e_" + Date.now(),
+      date: ds,
+      action,
+      label: $("evLabel").value.trim(),
+      trips: Number($("evTrips").value || 2),
+      fare: parseFloat($("evFare").value || "5"),
+      bus_count: Number($("evBusCount").value || 0),
+    });
+    $("evLabel").value = "";
+    renderExtraLists();
+    calculate();
+  });
+
+  $("recurringList").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-del-rec]");
+    if (!b) return;
+    state.recurringRules.splice(Number(b.dataset.delRec), 1);
+    renderExtraLists();
+    calculate();
+  });
+  $("oneOffList").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-del-ev]");
+    if (!b) return;
+    state.oneOffEvents.splice(Number(b.dataset.delEv), 1);
+    renderExtraLists();
+    calculate();
+  });
+
+  $("btnCalc").addEventListener("click", calculate);
+  $("btnExportIcs").addEventListener("click", () => {
+    const s = getActiveStrategy();
+    if (!s || !s.calendar) { toast("请先计算方案"); return; }
+    const wantAct = $("icsActivate").checked;
+    const wantSw = $("icsSwitch").checked;
+    const adv = Math.max(0, Number($("icsAdvance").value || 0) | 0);
+    const [hh, mm] = String($("icsTime").value || "06:00").split(":").map((x) => Number(x) || 0);
+    const modeL = { pass: "刷次卡", card: "刷交通卡", mixed: "当天混用(次卡+交通卡)" };
+    const byDate = {};
+    let prevMode = "";
+    s.calendar.forEach((cd) => {
+      if (wantAct) {
+        (cd.pass_events || []).forEach((ev) => {
+          if (ev.type === "activate") {
+            if (!byDate[cd.date]) byDate[cd.date] = { titles: [], descs: [] };
+            byDate[cd.date].titles.push(`激活上海地铁${ev.tier_name}(¥${ev.price})`);
+            byDate[cd.date].descs.push(`建议 ${cd.date} 激活${ev.tier_name}(¥${ev.price})，预计用到 ${ev.expiry_date}`);
+          }
+        });
+      }
+      if (wantSw && cd.day_mode !== "none") {
+        if (prevMode && cd.day_mode !== prevMode) {
+          if (!byDate[cd.date]) byDate[cd.date] = { titles: [], descs: [] };
+          byDate[cd.date].titles.push(`改用「${modeL[cd.day_mode]}」`);
+          byDate[cd.date].descs.push(`${cd.date} 由「${modeL[prevMode]}」切换为「${modeL[cd.day_mode]}」`);
+        }
+        prevMode = cd.day_mode;
+      }
+    });
+    const keys = Object.keys(byDate).sort();
+    if (!keys.length) { toast("当前方案暂无激活或切卡提醒"); return; }
+    const pad = (n) => (n < 10 ? "0" + n : "" + n);
+    const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//SH Metro Calc//CN"];
+    keys.forEach((ds, i) => {
+      const [y, m, d] = ds.split("-").map(Number);
+      const dt = new Date(y, m - 1, d - adv, hh, mm, 0);
+      const dtEnd = new Date(dt.getTime() + 15 * 60000);
+      const fmt = (t) => `${t.getFullYear()}${pad(t.getMonth()+1)}${pad(t.getDate())}T${pad(t.getHours())}${pad(t.getMinutes())}00`;
+      const g = byDate[ds];
+      const advTag = adv > 0 ? `[提前${adv}天] ` : "";
+      lines.push("BEGIN:VEVENT");
+      lines.push(`UID:shmetro-${ds}-${i}@local`);
+      lines.push(`DTSTART:${fmt(dt)}`);
+      lines.push(`DTEND:${fmt(dtEnd)}`);
+      lines.push(`SUMMARY:沪铁提醒：${advTag}${g.titles.join(" + ")}`);
+      lines.push(`DESCRIPTION:${g.descs.join("\\n")}`);
+      lines.push("BEGIN:VALARM", "TRIGGER:PT0M", "ACTION:DISPLAY", "DESCRIPTION:Reminder", "END:VALARM");
+      lines.push("END:VEVENT");
+    });
+    lines.push("END:VCALENDAR");
+    const blob = new Blob([lines.join("\r\n")], { type: "text/calendar;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "sh_metro_reminders.ics";
+    a.click();
+    toast(`已导出 ${keys.length} 条日历提醒 (.ics)`);
+  });
+  $("btnPrevMonth").addEventListener("click", () => {
+    const s = getActiveStrategy();
+    if (!s) return;
+    const months = s.monthly_summary.map((x) => x.month);
+    const i = months.indexOf(state.activeMonth);
+    if (i > 0) { state.activeMonth = months[i - 1]; renderCalendar(s, months); }
+  });
+  $("btnNextMonth").addEventListener("click", () => {
+    const s = getActiveStrategy();
+    if (!s) return;
+    const months = s.monthly_summary.map((x) => x.month);
+    const i = months.indexOf(state.activeMonth);
+    if (i >= 0 && i < months.length - 1) { state.activeMonth = months[i + 1]; renderCalendar(s, months); }
+  });
+
+  // Modal actions
+  $("dayModalClose").addEventListener("click", closeDayModal);
+  $("dayModalBg").addEventListener("click", (e) => { if (e.target === $("dayModalBg")) closeDayModal(); });
+  $("btnDaySkip").addEventListener("click", () => {
+    state.oneOffEvents.push({
+      id: "e_" + Date.now(),
+      date: state.modalDate,
+      action: "skip_commute",
+      label: "请假/不出门",
+    });
+    renderExtraLists();
+    closeDayModal();
+    toast(`已标记 ${state.modalDate} 请假，正在重算…`);
+    calculate();
+  });
+  $("btnDayAddTrip").addEventListener("click", () => {
+    state.oneOffEvents.push({
+      id: "e_" + Date.now(),
+      date: state.modalDate,
+      action: "add_trips",
+      label: $("mAddLabel").value.trim() || "临时加趟",
+      trips: Number($("mAddTrips").value || 2),
+      fare: parseFloat($("mAddFare").value || "5"),
+      bus_count: Number($("mAddBus").value || 0),
+    });
+    renderExtraLists();
+    closeDayModal();
+    toast(`已为 ${state.modalDate} 注入临时行程，正在重算…`);
+    calculate();
+  });
+  $("btnDayClearEv").addEventListener("click", () => {
+    const before = state.oneOffEvents.length;
+    state.oneOffEvents = state.oneOffEvents.filter((e) => e.date !== state.modalDate);
+    renderExtraLists();
+    closeDayModal();
+    if (state.oneOffEvents.length !== before) {
+      toast(`已清除 ${state.modalDate} 的自定义事件`);
+      calculate();
+    } else {
+      toast("当天没有自定义事件");
+    }
+  });
+
+  // Profile actions
+  $("profileSelect").addEventListener("change", () => openProfile($("profileSelect").value, true));
+  $("btnSaveProfile").addEventListener("click", () => saveProfile(false));
+  $("btnAdoptPlan").addEventListener("click", () => saveProfile(true));
+  $("btnDelProfile").addEventListener("click", async () => {
+    if (!state.currentProfileId) { toast("当前未选中已保存档案"); return; }
+    if (!confirm(`确认删除档案「${state.currentProfileName}」？`)) return;
+    await api("/profiles/" + encodeURIComponent(state.currentProfileId), { method: "DELETE" });
+    state.currentProfileId = "";
+    state.currentProfileName = "";
+    await loadProfilesList("");
+    toast("已删除档案");
+  });
+
+  $("btnApplyProjection").addEventListener("click", () => {
+    if (!state.pendingProjection) return;
+    const patch = state.pendingProjection.suggested_config_patch || {};
+    const cur = collectConfig();
+    applyConfig({ ...cur, ...patch });
+    $("accExisting").open = true;
+    $("projectionBanner").classList.remove("show");
+    toast("已按今日进度接续并重算");
+    calculate();
+  });
+  $("btnDismissProjection").addEventListener("click", () => $("projectionBanner").classList.remove("show"));
+
+  $("btnExportJson").addEventListener("click", () => {
+    const data = { name: state.currentProfileName || "上海地铁方案", config: collectConfig() };
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `sh_metro_${state.today || "cfg"}.json`;
+    a.click();
+  });
+  $("btnImportJson").addEventListener("click", () => $("importFile").click());
+  $("importFile").addEventListener("change", async (e) => {
+    const f = e.target.files && e.target.files[0];
+    if (!f) return;
+    try {
+      const obj = JSON.parse(await f.text());
+      applyConfig(obj.config || obj);
+      toast("已导入配置");
+      calculate();
+    } catch (err) {
+      toast("JSON 解析失败");
+    }
+    e.target.value = "";
+  });
+
+  $("btnRefreshHolidays").addEventListener("click", async () => {
+    toast("正在从节假日 API 拉取最新年份…");
+    const r = await api("/holidays/refresh", { method: "POST", headers: {"Content-Type":"application/json"}, body: "{}" });
+    if (r.ok) {
+      updateMetaText(null, r.holiday_meta);
+      toast("节假日缓存已更新");
+      calculate();
+    }
+  });
+  $("btnRefreshMetro").addEventListener("click", async () => {
+    toast("正在更新上海地铁站点数据…");
+    const r = await api("/metro/refresh", { method: "POST" });
+    if (r.ok) toast(`已更新：${r.station_count} 站 / ${r.line_count} 条线`);
+    else toast("更新失败：" + (r.error || ""));
+  });
+
+  // --- Like Author Pasture (Web) ---
+  const W_COW = ["🐮 哞~ 谢谢老板投喂，早高峰一定有座！", "🐮 摸摸牛头，今年通勤不限流！", "🐮 省下的地铁费够多喝两杯咖啡~"];
+  const W_HORSE = ["🐴 嘶~ 祝你次卡次次用满，绝不亏一分！", "🐴 拍拍马背，换乘一路绿灯准点下班！", "🐴 牛马帮你算账，你只管轻松通勤！"];
+  const W_ANGRY = ["💢 🐮 哞！！别狂戳啦，牛也是要喘气的！", "😤 🐴 嘶律律！再狂点马要尥蹶子啦！歇两秒！", "💢 🐮 慢点慢点！牛马也要按劳动法休息的！"];
+  let wLikeTaps = Number(localStorage.getItem("sh_metro_my_taps") || "0");
+  let wMyHearts = Number(localStorage.getItem("sh_metro_my_hearts") || "0");
+  let wTotalHearts = wMyHearts;
+  let wTapTimes = [];
+  let wAngry = false;
+  let wAngryTimer = null;
+
+  function renderWebLike() {
+    const step = wLikeTaps % 10;
+    $("wLikeStep").textContent = `${step} / 10`;
+    $("wLikeProg").style.width = `${step * 10}%`;
+    $("wMyHearts").textContent = `❤️ ${wMyHearts}`;
+    $("wTotalHearts").textContent = `💖 ${wTotalHearts}`;
+  }
+  async function openWebLike() {
+    $("likeModalBg").classList.add("open");
+    try {
+      const r = await api("/likes");
+      if (r.ok) wTotalHearts = Math.max(wMyHearts, Number(r.total_hearts || 0));
+    } catch (e) {}
+    renderWebLike();
+  }
+  async function tapWebAnimal(who) {
+    const now = Date.now();
+    wTapTimes = wTapTimes.filter((t) => now - t <= 1500);
+    wTapTimes.push(now);
+    const sp = $("wLikeSpeech");
+    if (wTapTimes.length >= 6 || wAngry) {
+      wAngry = true;
+      $("wPasture").classList.add("angry");
+      sp.style.color = "var(--danger)";
+      sp.textContent = W_ANGRY[Math.floor(Math.random() * W_ANGRY.length)];
+      clearTimeout(wAngryTimer);
+      wAngryTimer = setTimeout(() => {
+        wAngry = false;
+        wTapTimes = [];
+        $("wPasture").classList.remove("angry");
+        sp.style.color = "";
+        sp.textContent = "🐮🐴 呼~ 喘过气来了！欢迎继续温柔投喂~";
+      }, 2400);
+      return;
+    }
+    wLikeTaps += 1;
+    localStorage.setItem("sh_metro_my_taps", String(wLikeTaps));
+    if (wLikeTaps % 10 === 0) {
+      wMyHearts += 1;
+      wTotalHearts += 1;
+      localStorage.setItem("sh_metro_my_hearts", String(wMyHearts));
+      const h = document.createElement("div");
+      h.className = "w-heart";
+      h.textContent = "❤️ +1";
+      $("wPasture").appendChild(h);
+      setTimeout(() => h.remove(), 1150);
+      sp.textContent = `❤️ 🐮🐴 收到你的第 ${wMyHearts} 颗大爱心！作者感动得连夜加了筐草料~`;
+      try {
+        const r = await api("/likes", { method: "POST" });
+        if (r.ok) wTotalHearts = Math.max(wMyHearts, Number(r.total_hearts || 0));
+      } catch (e) {}
+    } else {
+      const pool = who === "cow" ? W_COW : W_HORSE;
+      sp.textContent = pool[Math.floor(Math.random() * pool.length)];
+    }
+    renderWebLike();
+  }
+  $("btnOpenLike").addEventListener("click", openWebLike);
+  $("likeModalClose").addEventListener("click", () => $("likeModalBg").classList.remove("open"));
+  $("likeModalBg").addEventListener("click", (e) => { if (e.target === $("likeModalBg")) $("likeModalBg").classList.remove("open"); });
+  $("wPasture").addEventListener("click", () => tapWebAnimal(Math.random() < 0.5 ? "cow" : "horse"));
+  $("wCow").addEventListener("click", (e) => { e.stopPropagation(); tapWebAnimal("cow"); });
+  $("wHorse").addEventListener("click", (e) => { e.stopPropagation(); tapWebAnimal("horse"); });
+
+  function updateMetaText(metroStats, hmeta) {
+    const parts = [];
+    if (metroStats) parts.push(`已内置上海地铁 ${metroStats.station_count} 站 / ${metroStats.line_count} 条线`);
+    if (hmeta) {
+      const ys = Object.entries(hmeta).map(([y, v]) => `${y}年(${v.count}条/${v.source})`).join("、");
+      parts.push(`节假日缓存：${ys}`);
+    }
+    $("metaDataInfo").textContent = parts.join(" · ");
+  }
+
+  setupAutocomplete($("originStation"), $("originAc"));
+  setupAutocomplete($("destStation"), $("destAc"));
+
+  // --- Init ---
+  (async function init() {
+    const meta = await api("/meta");
+    if (meta.ok) {
+      state.today = meta.today;
+      $("startDate").value = meta.today;
+      $("commuteCycleAnchor").value = meta.today;
+      $("recAnchor").value = meta.today;
+      $("evDate").value = meta.today;
+      updateMetaText(meta.metro_stats, meta.holiday_meta);
+    }
+    await loadProfilesList();
+    if (state.currentProfileId) {
+      await openProfile(state.currentProfileId, true);
+    } else {
+      await calculate();
+    }
+  })();
+})();
+</script>
+</body>
+</html>

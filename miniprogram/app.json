@@ -1,0 +1,14 @@
+{
+  "pages": [
+    "pages/index/index"
+  ],
+  "window": {
+    "backgroundTextStyle": "dark",
+    "navigationBarBackgroundColor": "#2563eb",
+    "navigationBarTitleText": "上海地铁次卡规划",
+    "navigationBarTextStyle": "white",
+    "backgroundColor": "#f3f5f9"
+  },
+  "style": "v2",
+  "sitemapLocation": "sitemap.json"
+}
