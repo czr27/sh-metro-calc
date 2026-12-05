@@ -191,13 +191,21 @@ Page({
     activeMonth: '',
     calCells: [],
 
-    // Modal
+    // Modal (sequential leg builder)
     modalDay: null,
     modalMeta: '',
-    mAddTrips: '2',
-    mAddFare: '5',
-    mAddBusFare: '0',
-    mAddBusTransfer: true,
+    modalChain: [],
+    modalAddKind: '',
+    mLegMetroMode: 'fare',
+    mLegFare: '5',
+    mLegOrigin: '',
+    mLegDest: '',
+    mLegOriginSugs: [],
+    mLegDestSugs: [],
+    mLegRouteText: '',
+    mLegBusFare: '2',
+    mLegTransfer: false,
+    showTransferHint: false,
     recBusTransfer: true,
 
     // Phone calendar reminders
@@ -513,26 +521,18 @@ Page({
     if (!p) return;
     store.lastId = pid;
     const todayStr = this.data.today || opt.fmtDate(new Date());
-    let cfg = Object.assign({}, p.config || {});
-    let autoRolled = false;
+    const cfg = Object.assign({}, p.config || {});
+    const hasPast = !!(cfg.start_date && cfg.start_date < todayStr);
 
-    // 到了新的日子自动接续进度并更新起算日，无需用户反复确认
-    const proj = opt.projectProfileProgress(p, new Date());
-    if (proj.has_adopted_plan && proj.suggested_config_patch) {
-      cfg = Object.assign(cfg, proj.suggested_config_patch);
-      autoRolled = true;
-    } else if (cfg.start_date && cfg.start_date < todayStr) {
-      cfg.start_date = todayStr;
-      autoRolled = true;
-    }
-
+    // 保留原始起算日与全部历史日子（可回溯查看与修改）；计算时自动先回放历史得出今日初始状态，再从今日起推算一年
+    this._adoptedPlan = p.adopted_plan || null;
     this._writeStore(store);
     this._applyConfig(cfg);
     this.setData({ currentProfileId: pid });
     this._loadProfilesMeta();
     this.onCalculate();
-    if (autoRolled) {
-      wx.showToast({ title: '已自动接续至今日并重算', icon: 'none', duration: 1800 });
+    if (hasPast) {
+      wx.showToast({ title: '已保留历史记录并按今日起推算一年', icon: 'none', duration: 1800 });
     }
   },
 
@@ -895,7 +895,10 @@ Page({
     wx.showLoading({ title: '计算最优方案…' });
     setTimeout(() => {
       try {
-        const res = opt.solveAllStrategies(this._collectConfig());
+        const res = opt.solveAllStrategies(this._collectConfig(), {
+          todayDate: new Date(),
+          adoptedPlan: this._adoptedPlan || null
+        });
         this._allResult = res;
         let sid = this.data.activeStrategyId;
         if (!res.strategies.find((s) => s.id === sid)) sid = res.strategies[0].id;
@@ -934,17 +937,37 @@ Page({
     const s = this._allResult.strategies.find((x) => x.id === this.data.activeStrategyId) || this._allResult.strategies[0];
     const st = s.stats;
     const dist = Object.keys(st.tier_counts || {}).map((k) => `${k}×${st.tier_counts[k]}`).join('、') || '不买次卡';
-    const months = s.monthly_summary.map((m) => m.month);
-    const activeMonth = months.indexOf(this.data.activeMonth) >= 0 ? this.data.activeMonth : (months[0] || '');
+    const monthSet = [];
+    (s.calendar || []).forEach((c) => {
+      if (c.month && monthSet.indexOf(c.month) < 0) monthSet.push(c.month);
+    });
+    const months = monthSet.length ? monthSet : s.monthly_summary.map((m) => m.month);
+    const todayMk = (this.data.today || opt.fmtDate(new Date())).slice(0, 7);
+    const activeMonth = months.indexOf(this.data.activeMonth) >= 0
+      ? this.data.activeMonth
+      : (months.indexOf(todayMk) >= 0 ? todayMk : (months[0] || ''));
     const cardOnly = this._allResult.strategies.find((x) => x.id === 'card_only');
     const saveVsCard = cardOnly ? Math.round((cardOnly.stats.total_cost - st.total_cost) * 10) / 10 : 0;
     let nextAction = '当前方案无需购买次卡，全程刷交通卡/乘车码最划算。';
+    const exPass = (s.passes_schedule || []).find((p) => p.is_existing);
     const nextBuy = (s.passes_schedule || []).find((p) => !p.is_existing);
-    if (nextBuy) {
-      nextAction = `下一步建议：${nextBuy.activate_date} 激活「${nextBuy.tier_name} ¥${nextBuy.price}」（${nextBuy.buy_earliest}起可购，预计用到 ${nextBuy.end_date}）`;
-    } else if ((s.passes_schedule || []).length) {
-      const ex = s.passes_schedule[0];
-      nextAction = `当前已有持卡预计用到 ${ex.end_date}，之后刷交通卡更划算。`;
+    const todayStr = this.data.today || opt.fmtDate(new Date());
+    const todayCal = (s.calendar || []).find((c) => c.date === todayStr) || (s.calendar && s.calendar[0]) || null;
+    const hasTodayPass = !!(todayCal && todayCal.active_pass_name);
+    const todayRem = hasTodayPass ? Math.max(0, Number(todayCal.pass_remaining_after || 0)) : null;
+
+    if (exPass && nextBuy) {
+      const remTxt = hasTodayPass ? `本日结束次卡剩 ${todayRem} 次，` : '';
+      nextAction = `${remTxt}预计用到 ${exPass.end_date}；下张 ${nextBuy.activate_date} 激活「${nextBuy.tier_name} ¥${nextBuy.price}」（${nextBuy.buy_earliest}起可购）`;
+    } else if (nextBuy) {
+      if (hasTodayPass && nextBuy.activate_date <= todayStr) {
+        nextAction = `今日启用「${nextBuy.tier_name} ¥${nextBuy.price}」，本日结束预计剩 ${todayRem} 次（用到 ${nextBuy.end_date}）`;
+      } else {
+        nextAction = `下一步建议：${nextBuy.activate_date} 激活「${nextBuy.tier_name} ¥${nextBuy.price}」（${nextBuy.buy_earliest}起可购，预计用到 ${nextBuy.end_date}）`;
+      }
+    } else if (exPass) {
+      const remTxt = hasTodayPass ? `本日结束次卡预计剩 ${todayRem} 次，` : '';
+      nextAction = `${remTxt}预计用到 ${exPass.end_date}，之后刷交通卡更划算。`;
     }
     this._activeStrategyFull = s;
     this.setData({
@@ -1088,7 +1111,7 @@ Page({
       const spend = Math.round((cd.cash_cost + cd.pass_purchase_cost) * 10) / 10;
       cells.push({
         key: ds, dayNum, date: ds, out: false,
-        day_mode: cd.day_mode, isToday: ds === this.data.today,
+        day_mode: cd.day_mode, isToday: ds === this.data.today, isPast: !!cd.is_past,
         holiday_tag: cd.holiday_tag, actFlag, expFlag, exhFlag,
         rideTxt, spendTxt: spend > 0 ? '¥' + spend : ''
       });
@@ -1096,7 +1119,7 @@ Page({
     this.setData({ calCells: cells });
   },
 
-  // --- Day modal ---
+  // --- Day modal (sequential leg builder) ---
   onTapDay(e) {
     const ds = e.currentTarget.dataset.date;
     if (!ds || !this._activeStrategyFull) return;
@@ -1109,29 +1132,118 @@ Page({
     this.setData({
       modalDay: cd,
       modalMeta: parts.join(' · ') || '普通日期',
-      mAddFare: this.data.baseFare || '5'
+      modalChain: [],
+      modalAddKind: '',
+      mLegMetroMode: 'fare',
+      mLegFare: this.data.baseFare || '5',
+      mLegOrigin: '',
+      mLegDest: '',
+      mLegOriginSugs: [],
+      mLegDestSugs: [],
+      mLegRouteText: '',
+      mLegBusFare: this.data.busFare || '2',
+      mLegTransfer: false,
+      showTransferHint: false
     });
   },
-  onCloseModal() { this.setData({ modalDay: null }); },
+  onCloseModal() { this.setData({ modalDay: null, modalAddKind: '', showTransferHint: false }); },
+  onPickAddKind(e) {
+    const k = e.currentTarget.dataset.k;
+    const nextKind = this.data.modalAddKind === k ? '' : k;
+    const hasPrev = this.data.modalChain.length > 0;
+    this.setData({
+      modalAddKind: nextKind,
+      mLegTransfer: hasPrev,
+      mLegOriginSugs: [],
+      mLegDestSugs: []
+    });
+  },
+  onMLegMetroMode(e) { this.setData({ mLegMetroMode: e.currentTarget.dataset.v }); },
+  onMLegQuickFare(e) { this.setData({ mLegFare: String(e.currentTarget.dataset.f), mLegRouteText: '' }); },
+  onMLegOriginInput(e) {
+    const v = e.detail.value;
+    this.setData({ mLegOrigin: v, mLegOriginSugs: v.trim() ? metro.searchStations(v, 8) : [] });
+  },
+  onMLegDestInput(e) {
+    const v = e.detail.value;
+    this.setData({ mLegDest: v, mLegDestSugs: v.trim() ? metro.searchStations(v, 8) : [] });
+  },
+  onPickMLegOrigin(e) {
+    this.setData({ mLegOrigin: e.currentTarget.dataset.name, mLegOriginSugs: [] }, () => this._tryMLegFare());
+  },
+  onPickMLegDest(e) {
+    this.setData({ mLegDest: e.currentTarget.dataset.name, mLegDestSugs: [] }, () => this._tryMLegFare());
+  },
+  _tryMLegFare() {
+    if (!this.data.mLegOrigin || !this.data.mLegDest) return;
+    const r = metro.estimateFare(this.data.mLegOrigin, this.data.mLegDest);
+    if (r.ok) {
+      this.setData({
+        mLegFare: String(r.fare),
+        mLegRouteText: `${this.data.mLegOrigin}→${this.data.mLegDest}（${r.distance_km}km）`
+      });
+    }
+  },
+  onToggleTransferHint() {
+    this.setData({ showTransferHint: !this.data.showTransferHint });
+  },
+  onConfirmAddLeg() {
+    const kind = this.data.modalAddKind;
+    if (!kind) return;
+    const fare = Math.max(0, Number(kind === 'metro' ? this.data.mLegFare : this.data.mLegBusFare) || 0);
+    if (fare <= 0) {
+      wx.showToast({ title: '请输入大于0的票价', icon: 'none' });
+      return;
+    }
+    const routeTag = (kind === 'metro' && this.data.mLegMetroMode === 'station' && this.data.mLegOrigin && this.data.mLegDest)
+      ? `${this.data.mLegOrigin}→${this.data.mLegDest}`
+      : '';
+    const leg = {
+      id: 'l_' + Date.now() + '_' + this.data.modalChain.length,
+      kind,
+      fare,
+      transfer_from_prev: !!this.data.mLegTransfer,
+      routeTag,
+      label: routeTag || '临时行程'
+    };
+    this.setData({
+      modalChain: this.data.modalChain.concat([leg]),
+      modalAddKind: '',
+      mLegTransfer: false
+    });
+  },
+  onDelChainLeg(e) {
+    const idx = Number(e.currentTarget.dataset.i);
+    const list = this.data.modalChain.slice();
+    list.splice(idx, 1);
+    this.setData({ modalChain: list });
+  },
+  onModalSubmitChain() {
+    if (!this.data.modalDay || !this.data.modalChain.length) return;
+    const ds = this.data.modalDay.date;
+    const summary = this.data.modalChain
+      .map((l) => `${l.kind === 'metro' ? '铁' : '公'}¥${l.fare}${l.transfer_from_prev ? '(换)' : ''}`)
+      .join(' → ');
+    const list = this.data.oneOffEvents.concat([{
+      id: 'e_' + Date.now(),
+      date: ds,
+      action: 'add_chain',
+      label: '临时行程',
+      summary,
+      legs: this.data.modalChain.map((l) => ({
+        kind: l.kind,
+        fare: l.fare,
+        transfer_from_prev: l.transfer_from_prev,
+        label: l.label
+      }))
+    }]);
+    this.setData({ oneOffEvents: list, modalDay: null, modalChain: [], modalAddKind: '' }, () => this.onCalculate());
+  },
   onModalSkip() {
     if (!this.data.modalDay) return;
     const ds = this.data.modalDay.date;
     const list = this.data.oneOffEvents.concat([{
       id: 'e_' + Date.now(), date: ds, action: 'skip_commute', label: '请假/不出门'
-    }]);
-    this.setData({ oneOffEvents: list, modalDay: null }, () => this.onCalculate());
-  },
-  onModalAddTrip() {
-    if (!this.data.modalDay) return;
-    const ds = this.data.modalDay.date;
-    const bf = Math.max(0, Number(this.data.mAddBusFare || 0));
-    const list = this.data.oneOffEvents.concat([{
-      id: 'e_' + Date.now(), date: ds, action: 'add_trips', label: '临时加趟',
-      trips: Number(this.data.mAddTrips || 2),
-      fare: Number(this.data.mAddFare || 5),
-      bus_count: bf > 0 ? 1 : 0,
-      bus_fare: bf,
-      bus_transfer_coupled: this.data.mAddBusTransfer !== false
     }]);
     this.setData({ oneOffEvents: list, modalDay: null }, () => this.onCalculate());
   },

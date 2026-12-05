@@ -286,6 +286,7 @@
 }
 .cal-inner.empty { border-color: transparent; background: transparent; }
 .cal-inner.out { opacity: 0.35; }
+.cal-inner.past { opacity: 0.72; border-style: dashed; }
 .cal-inner.mode-pass { background: #f5f3ff; border-color: #c4b5fd; }
 .cal-inner.mode-card { background: #f0f9ff; border-color: #7dd3fc; }
 .cal-inner.mode-mixed { background: #fffbeb; border-color: #fcd34d; }
@@ -412,4 +413,56 @@
   color: #334155;
   box-sizing: border-box;
   word-break: break-all;
+}
+
+/* Sequential leg builder in day modal */
+.chain-list {
+  background: #f8fafc;
+  border: 2rpx solid #e2e8f0;
+  border-radius: 14rpx;
+  padding: 8rpx 14rpx;
+  margin-bottom: 12rpx;
+}
+.chain-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10rpx 0;
+  border-bottom: 1rpx solid #e2e8f0;
+  font-size: 24rpx;
+}
+.chain-item:last-child { border-bottom: 0; }
+.leg-editor {
+  background: #f8fafc;
+  border: 2rpx solid #dbeafe;
+  border-radius: 16rpx;
+  padding: 14rpx;
+  margin-bottom: 12rpx;
+}
+.hint-row {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+}
+.info-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32rpx;
+  height: 32rpx;
+  border-radius: 50%;
+  background: #e0f2fe;
+  color: #0284c7;
+  font-size: 22rpx;
+  font-weight: 800;
+}
+.transfer-hint-box {
+  background: #fffbeb;
+  border: 2rpx solid #fde68a;
+  border-radius: 12rpx;
+  padding: 12rpx 14rpx;
+  margin-top: 8rpx;
+  font-size: 21rpx;
+  line-height: 1.55;
+  color: #92400e;
 }

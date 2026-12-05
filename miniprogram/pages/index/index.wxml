@@ -279,7 +279,7 @@
       <view class="mini-item" wx:for="{{oneOffEvents}}" wx:key="id">
         <view>
           <view style="font-weight:700;">{{item.date}} · {{item.label}}</view>
-          <view class="sub-muted">{{item.action==='skip_commute'?'请假/取消通勤':('地铁'+item.trips+'趟 × ¥'+item.fare+(item.bus_count>0?(' · 公交¥'+(item.bus_fare!=null?item.bus_fare:busFare)+(item.bus_transfer_coupled===false?'(无换乘)':'(含换乘)')):''))}}</view>
+          <view class="sub-muted">{{item.action==='skip_commute'?'请假/取消通勤':(item.action==='add_chain'?item.summary:('地铁'+item.trips+'趟 × ¥'+item.fare+(item.bus_count>0?(' · 公交¥'+(item.bus_fare!=null?item.bus_fare:busFare)+(item.bus_transfer_coupled===false?'(无换乘)':'(含换乘)')):'')))}}</view>
         </view>
         <view class="btn-sm btn-sm-danger" data-i="{{index}}" bindtap="onDelEv">删</view>
       </view>
@@ -387,7 +387,7 @@
     </view>
     <view class="cal-grid">
       <view class="cal-cell" wx:for="{{calCells}}" wx:key="key">
-        <view class="cal-inner {{item.empty?'empty':(item.out?'out':'mode-'+item.day_mode)}} {{item.isToday?'today':''}}" data-date="{{item.date}}" bindtap="onTapDay">
+        <view class="cal-inner {{item.empty?'empty':(item.out?'out':'mode-'+item.day_mode)}} {{item.isPast?'past':''}} {{item.isToday?'today':''}}" data-date="{{item.date}}" bindtap="onTapDay">
           <view class="c-top" wx:if="{{!item.empty}}">
             <text class="c-num">{{item.dayNum}}</text>
             <text class="c-tag-off" wx:if="{{item.holiday_tag==='休'}}">休</text>
@@ -624,7 +624,7 @@
     <view wx:if="{{!modalDay.trips.length}}" class="sub-muted" style="margin-bottom:14rpx;">当天无地铁行程</view>
     <view class="trip-card" wx:for="{{modalDay.trips}}" wx:key="index">
       <view>
-        <view style="font-weight:700;">#{{index+1}} {{item.label}} · 地铁¥{{item.fare}}{{item.bus_before+item.bus_after>0?' + 公交'+(item.bus_before+item.bus_after)+'次(原¥'+(item.bus_before+item.bus_after)*item.bus_fare+')':''}}</view>
+        <view style="font-weight:700;">#{{index+1}} {{item.label}} · 地铁¥{{item.fare}}{{item.bus_before+item.bus_after>0?' + 公交'+(item.bus_before+item.bus_after)+'次(原¥'+(item.bus_raw!=null?item.bus_raw:(item.bus_before+item.bus_after)*item.bus_fare)+')':''}}</view>
         <view class="sub-muted">{{item.method==='pass'?'次卡抵地铁':'地铁实付¥'+item.metro_cash}}{{item.bus_cash>0?' + 公交实付¥'+item.bus_cash:''}}{{item.transfer_saved>0?' · 换乘省¥'+item.transfer_saved:''}}{{item.month_disc_saved>0?' · 9折省¥'+item.month_disc_saved:''}} · 月累¥{{item.m_after}}</view>
       </view>
       <view style="text-align:right;flex-shrink:0;">
@@ -634,21 +634,100 @@
     </view>
 
     <view style="border-top:2rpx solid #f1f5f9;margin-top:16rpx;padding-top:16rpx;">
-      <view style="font-weight:700;margin-bottom:12rpx;">快速注入当天变动并重算</view>
+      <view style="font-weight:700;margin-bottom:12rpx;">编辑当天变动（按顺序添加行程）</view>
       <view style="display:flex;gap:12rpx;margin-bottom:14rpx;">
         <view class="btn-sm btn-sm-danger" bindtap="onModalSkip">标记请假/不出门</view>
         <view class="btn-sm" bindtap="onModalClear">清除当天自定义</view>
       </view>
-      <view class="row3 field">
-        <view class="col"><text class="label">加地铁趟数</text><input class="input" type="number" value="{{mAddTrips}}" data-f="mAddTrips" bindinput="onNumField"/></view>
-        <view class="col"><text class="label">地铁单程票价</text><input class="input" type="digit" value="{{mAddFare}}" data-f="mAddFare" bindinput="onNumField"/></view>
-        <view class="col"><text class="label">配公交金额(0无)</text><input class="input" type="digit" value="{{mAddBusFare}}" data-f="mAddBusFare" bindinput="onNumField" placeholder="0=无"/></view>
+
+      <!-- 已拼装的顺序行程链 -->
+      <view class="chain-list" wx:if="{{modalChain.length}}">
+        <view class="chain-item" wx:for="{{modalChain}}" wx:key="id">
+          <view>
+            <text style="font-weight:700;">{{index+1}}. {{item.kind==='metro'?'🚇 地铁':'🚌 公交'}} ¥{{item.fare}}</text>
+            <text class="sub-muted" wx:if="{{item.routeTag}}">（{{item.routeTag}}）</text>
+            <text class="badge badge-ok" style="margin-left:8rpx;" wx:if="{{item.transfer_from_prev}}">享换乘</text>
+          </view>
+          <text class="sub-muted" style="font-size:30rpx;padding:0 8rpx;" data-i="{{index}}" bindtap="onDelChainLeg">×</text>
+        </view>
       </view>
-      <view class="switch-row" style="margin-bottom:10rpx;">
-        <text class="sub-muted">该条享公铁120分换乘优惠（省¥1）</text>
-        <switch checked="{{mAddBusTransfer}}" color="#2563eb" data-f="mAddBusTransfer" bindchange="onBoolField"/>
+
+      <!-- 按顺序选择添加地铁或公交 -->
+      <view class="contact-row" style="margin-bottom:12rpx;">
+        <view class="wx-native-btn {{modalAddKind==='metro'?'primary':'secondary'}}" data-k="metro" bindtap="onPickAddKind">+ 添加地铁</view>
+        <view class="wx-native-btn {{modalAddKind==='bus'?'primary':'secondary'}}" data-k="bus" bindtap="onPickAddKind">+ 添加公交</view>
       </view>
-      <view class="btn-primary-lg" bindtap="onModalAddTrip">+ 注入临时行程并重算</view>
+
+      <!-- 展开：添加地铁 -->
+      <view class="leg-editor" wx:if="{{modalAddKind==='metro'}}">
+        <view class="seg">
+          <view class="seg-btn {{mLegMetroMode==='fare'?'on':''}}" data-v="fare" bindtap="onMLegMetroMode">填票价</view>
+          <view class="seg-btn {{mLegMetroMode==='station'?'on':''}}" data-v="station" bindtap="onMLegMetroMode">选起终点</view>
+        </view>
+        <view wx:if="{{mLegMetroMode==='fare'}}">
+          <view class="chips-row">
+            <view class="chip {{mLegFare==item?'on':''}}" wx:for="{{fareQuickList}}" wx:key="*this" data-f="{{item}}" bindtap="onMLegQuickFare">{{item}}</view>
+          </view>
+          <input class="input" type="digit" value="{{mLegFare}}" data-f="mLegFare" bindinput="onNumField" placeholder="输入地铁单程票价"/>
+        </view>
+        <view wx:if="{{mLegMetroMode==='station'}}">
+          <view class="row2 field">
+            <view class="col">
+              <text class="label">起点站</text>
+              <input class="input" value="{{mLegOrigin}}" bindinput="onMLegOriginInput" placeholder="如：莘庄"/>
+              <view class="ac-box" wx:if="{{mLegOriginSugs.length}}">
+                <view class="ac-item" wx:for="{{mLegOriginSugs}}" wx:key="name" data-name="{{item.name}}" bindtap="onPickMLegOrigin">
+                  <text style="font-weight:700;">{{item.name}}</text>
+                  <text class="sub-muted">{{item.lines}}</text>
+                </view>
+              </view>
+            </view>
+            <view class="col">
+              <text class="label">终点站</text>
+              <input class="input" value="{{mLegDest}}" bindinput="onMLegDestInput" placeholder="如：陆家嘴"/>
+              <view class="ac-box" wx:if="{{mLegDestSugs.length}}">
+                <view class="ac-item" wx:for="{{mLegDestSugs}}" wx:key="name" data-name="{{item.name}}" bindtap="onPickMLegDest">
+                  <text style="font-weight:700;">{{item.name}}</text>
+                  <text class="sub-muted">{{item.lines}}</text>
+                </view>
+              </view>
+            </view>
+          </view>
+          <view class="route-box" wx:if="{{mLegRouteText}}">{{mLegRouteText}} · 估算 ¥{{mLegFare}}</view>
+        </view>
+        <view class="switch-row" style="margin-top:10rpx;">
+          <view class="hint-row">
+            <text class="sub-muted">与上段临近（120分换乘优惠）</text>
+            <text class="info-icon" bindtap="onToggleTransferHint">!</text>
+          </view>
+          <switch checked="{{mLegTransfer}}" color="#2563eb" data-f="mLegTransfer" bindchange="onBoolField"/>
+        </view>
+        <view class="transfer-hint-box" wx:if="{{showTransferHint}}">
+          勾选代表与上一段行程在 120 分钟换乘窗内。若两端同刷交通卡可减免 ¥1；若本段或上段改刷次卡，则该次公铁换乘优惠失效（甚至影响紧接的公交减免）。算法会自动权衡“用次卡”还是“提前刷交通卡”，全局选出最省组合。
+        </view>
+        <view class="btn-sm btn-sm-primary" style="text-align:center;margin-top:10rpx;" bindtap="onConfirmAddLeg">加入行程链（🚇 地铁 ¥{{mLegFare}}）</view>
+      </view>
+
+      <!-- 展开：添加公交 -->
+      <view class="leg-editor" wx:if="{{modalAddKind==='bus'}}">
+        <view class="field">
+          <text class="label">公交票价（元）</text>
+          <input class="input" type="digit" value="{{mLegBusFare}}" data-f="mLegBusFare" bindinput="onNumField" placeholder="如：2"/>
+        </view>
+        <view class="switch-row">
+          <view class="hint-row">
+            <text class="sub-muted">与上段临近（120分换乘优惠）</text>
+            <text class="info-icon" bindtap="onToggleTransferHint">!</text>
+          </view>
+          <switch checked="{{mLegTransfer}}" color="#2563eb" data-f="mLegTransfer" bindchange="onBoolField"/>
+        </view>
+        <view class="transfer-hint-box" wx:if="{{showTransferHint}}">
+          勾选代表与上一段行程在 120 分钟换乘窗内。若上段地铁刷交通卡，本段公交立减 ¥1；若上段地铁刷次卡，本段公交不享公铁换乘优惠。算法会自动权衡是否改刷交通卡，全局算最优。
+        </view>
+        <view class="btn-sm btn-sm-primary" style="text-align:center;margin-top:10rpx;" bindtap="onConfirmAddLeg">加入行程链（🚌 公交 ¥{{mLegBusFare}}）</view>
+      </view>
+
+      <view class="btn-primary-lg" wx:if="{{modalChain.length}}" bindtap="onModalSubmitChain">确认注入这 {{modalChain.length}} 段行程并重算</view>
     </view>
   </view>
 </view>

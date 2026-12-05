@@ -82,11 +82,86 @@ function getHolidayInfo(d) {
 }
 
 function tripCosts(tr, mCurr, threshold, discount, transferDisc) {
+  const mf = Math.max(0, Number(tr.fare) || 0);
+  const td = Math.max(0, Number(transferDisc) || 0);
+
+  // 支持异构逐段公交链（bus_before_legs / bus_after_legs / transfer_from_prev_bus）
+  if (Array.isArray(tr.bus_before_legs) || Array.isArray(tr.bus_after_legs) || tr.transfer_from_prev_bus) {
+    const bLegs = Array.isArray(tr.bus_before_legs) ? tr.bus_before_legs : [];
+    const aLegs = Array.isArray(tr.bus_after_legs) ? tr.bus_after_legs : [];
+
+    // 1) 公交（地铁前）：段间公交换乘在交通卡与次卡模式下均生效
+    let busBeforePaid = 0, busBeforeSaved = 0;
+    for (let i = 0; i < bLegs.length; i++) {
+      const f = Math.max(0, Number(bLegs[i].fare) || 0);
+      if (i > 0 && bLegs[i].transfer) {
+        busBeforePaid += Math.max(0, f - td);
+        busBeforeSaved += Math.min(td, f);
+      } else {
+        busBeforePaid += f;
+      }
+    }
+
+    // 2) 地铁段（仅刷交通卡时可享上段公交 120 分钟换乘优惠）
+    let metroBaseCard = mf;
+    let transferSavedCard = busBeforeSaved;
+    const hasPrevBusTr = !!tr.transfer_from_prev_bus || (bLegs.length > 0 && tr.bus_before_transfer !== false);
+    if (hasPrevBusTr) {
+      metroBaseCard = Math.max(0, mf - td);
+      transferSavedCard += Math.min(td, mf);
+    }
+
+    let metroPaidCard, monthDiscSaved;
+    if (mCurr >= threshold - 1e-6) {
+      metroPaidCard = round2(metroBaseCard * discount);
+      monthDiscSaved = round2(metroBaseCard - metroPaidCard);
+    } else {
+      metroPaidCard = round2(metroBaseCard);
+      monthDiscSaved = 0;
+    }
+    const mNextCard = round2(Math.min(threshold, mCurr + metroPaidCard));
+
+    // 3) 公交（地铁后）：首段公交仅在地铁刷交通卡时可享公铁换乘优惠；若地铁刷次卡则首段公交无换乘优惠
+    let busAfterCard = 0, busAfterPass = 0, busAfterPassSaved = 0;
+    for (let i = 0; i < aLegs.length; i++) {
+      const f = Math.max(0, Number(aLegs[i].fare) || 0);
+      const wantsTr = !!aLegs[i].transfer;
+      if (wantsTr) {
+        busAfterCard += Math.max(0, f - td);
+        transferSavedCard += Math.min(td, f);
+      } else {
+        busAfterCard += f;
+      }
+      if (i > 0 && wantsTr) {
+        busAfterPass += Math.max(0, f - td);
+        busAfterPassSaved += Math.min(td, f);
+      } else {
+        busAfterPass += f;
+      }
+    }
+
+    const busPaidCard = round2(busBeforePaid + busAfterCard);
+    const totalCard = round2(metroPaidCard + busPaidCard);
+    const busPaidPass = round2(busBeforePaid + busAfterPass);
+    const passSaved = round2(busBeforeSaved + busAfterPassSaved);
+    return {
+      card_total: totalCard,
+      card_metro: metroPaidCard,
+      card_bus: busPaidCard,
+      card_m_next: mNextCard,
+      card_transfer_saved: round2(transferSavedCard),
+      card_month_disc_saved: monthDiscSaved,
+      pass_cash: busPaidPass,
+      pass_bus: busPaidPass,
+      pass_transfer_saved: passSaved,
+      saving_if_pass: round2(totalCard - busPaidPass),
+      metro_base_card: metroBaseCard
+    };
+  }
+
   const bb = Math.max(0, tr.bus_before | 0);
   const ba = Math.max(0, tr.bus_after | 0);
   const bf = Math.max(0, Number(tr.bus_fare) || 0);
-  const mf = Math.max(0, Number(tr.fare) || 0);
-  const td = Math.max(0, Number(transferDisc) || 0);
   const bbTr = tr.bus_before_transfer !== false;
   const baTr = tr.bus_after_transfer !== false;
 
@@ -148,6 +223,69 @@ function tripCosts(tr, mCurr, threshold, discount, transferDisc) {
     saving_if_pass: round2(totalCard - busPaidPass),
     metro_base_card: metroBaseCard
   };
+}
+
+// 将用户按顺序拼装的行程链 [{ kind:'metro'|'bus', fare, transfer_from_prev, label }] 编译为精确可优化的行程
+function compileChainLegs(legs, dayIdx, ds, mk, defaultLabel, transferDisc) {
+  const outTrips = [];
+  let standaloneBusLegs = 0;
+  let standaloneBusCost = 0;
+  const td = Math.max(0, Number(transferDisc != null ? transferDisc : 1));
+
+  let pendingBuses = []; // 尚未归属到地铁段的公交
+  let prevKind = '';     // 'metro' | 'bus' | ''
+
+  for (let i = 0; i < legs.length; i++) {
+    const leg = legs[i];
+    if (!leg) continue;
+    const fare = Math.max(0, Number(leg.fare) || 0);
+    const trPrev = !!leg.transfer_from_prev;
+    if (leg.kind === 'bus') {
+      if (outTrips.length > 0 && (prevKind === 'metro' || (prevKind === 'bus' && pendingBuses.length === 0))) {
+        // 紧跟在已有地铁段之后的公交：挂到上一地铁段的 bus_after_legs（若上段地铁刷次卡则首段公交失去公铁换乘优惠）
+        const lastTrip = outTrips[outTrips.length - 1];
+        lastTrip.bus_after_legs.push({ fare, transfer: trPrev });
+        lastTrip.bus_after = lastTrip.bus_after_legs.length;
+      } else {
+        pendingBuses.push({ fare, transfer: trPrev });
+      }
+      prevKind = 'bus';
+    } else if (leg.kind === 'metro') {
+      const bLegs = pendingBuses.slice();
+      pendingBuses = [];
+      const transferFromPrevBus = prevKind === 'bus' && trPrev;
+      const trip = {
+        day_idx: dayIdx,
+        date: ds,
+        month: mk,
+        fare,
+        bus_before: bLegs.length,
+        bus_after: 0,
+        bus_fare: bLegs.length ? bLegs[0].fare : 0,
+        bus_before_transfer: transferFromPrevBus,
+        bus_after_transfer: false,
+        bus_before_legs: bLegs,
+        bus_after_legs: [],
+        transfer_from_prev_bus: transferFromPrevBus,
+        source: 'one_off',
+        label: leg.label || defaultLabel || '临时行程'
+      };
+      outTrips.push(trip);
+      prevKind = 'metro';
+    }
+  }
+
+  // 若整条链里完全没有地铁，纯公交段计入独立公交（仍支持公交↔公交1元换乘优惠）
+  if (pendingBuses.length > 0) {
+    for (let i = 0; i < pendingBuses.length; i++) {
+      const f = pendingBuses[i].fare;
+      standaloneBusLegs += 1;
+      standaloneBusCost += (i > 0 && pendingBuses[i].transfer) ? Math.max(0, f - td) : f;
+    }
+    standaloneBusCost = round2(standaloneBusCost);
+  }
+
+  return { trips: outTrips, standaloneBusLegs, standaloneBusCost };
 }
 
 function makeCommuteBusLegs(tripIdx, cfg) {
@@ -225,6 +363,9 @@ function buildTimeline(cfg, startDate, horizonDays) {
     const skipCommute = evs.some((e) => e.action === 'skip_commute');
     const replaceEvs = evs.filter((e) => e.action === 'replace_day');
     const addEvs = evs.filter((e) => e.action === 'add_trips');
+    const chainEvs = evs.filter((e) => e.action === 'add_chain');
+    let extraStandaloneBusLegs = 0;
+    let extraStandaloneBusCost = 0;
 
     const trips = [];
     const notes = [];
@@ -315,12 +456,24 @@ function buildTimeline(cfg, startDate, horizonDays) {
           });
         }
       });
+
+      chainEvs.forEach((e) => {
+        const legs = Array.isArray(e.legs) ? e.legs : [];
+        if (!legs.length) return;
+        const lbl = e.label || '临时行程';
+        notes.push(lbl);
+        const compiled = compileChainLegs(legs, idx, ds, mk, lbl, cfg.transfer_discount != null ? cfg.transfer_discount : 1);
+        compiled.trips.forEach((t) => trips.push(t));
+        extraStandaloneBusLegs += compiled.standaloneBusLegs;
+        extraStandaloneBusCost = round2(extraStandaloneBusCost + compiled.standaloneBusCost);
+      });
     }
 
-    let sbLegs = 0, sbCost = 0;
+    let sbLegs = extraStandaloneBusLegs, sbCost = extraStandaloneBusCost;
     if (cfg.bus_enabled && isCommute && !skipCommute && !replaceEvs.length) {
-      sbLegs = Math.max(0, Number(cfg.standalone_bus_per_day || 0) | 0);
-      sbCost = round2(sbLegs * Math.max(0, Number(cfg.bus_fare != null ? cfg.bus_fare : 2)));
+      const commSb = Math.max(0, Number(cfg.standalone_bus_per_day || 0) | 0);
+      sbLegs += commSb;
+      sbCost = round2(sbCost + commSb * Math.max(0, Number(cfg.bus_fare != null ? cfg.bus_fare : 2)));
     }
     days.push({
       idx, date: ds, month: mk, day_of_month: d.getDate(), weekday: wd,
@@ -416,11 +569,18 @@ function simulateDetailedWindow(days, a, b, passSet, mIn, threshold, discount, t
     for (let j = 0; j < day.trips.length; j++) {
       const tr = day.trips[j];
       const tc = tripCosts(tr, m, threshold, discount, transferDisc);
+      let busRaw = round2((tr.bus_before + tr.bus_after) * (tr.bus_fare || 0));
+      if (Array.isArray(tr.bus_before_legs) || Array.isArray(tr.bus_after_legs)) {
+        let sum = 0;
+        (tr.bus_before_legs || []).forEach((x) => { sum += Math.max(0, Number(x.fare) || 0); });
+        (tr.bus_after_legs || []).forEach((x) => { sum += Math.max(0, Number(x.fare) || 0); });
+        busRaw = round2(sum);
+      }
       if (passSet.has(li)) {
         totalCash += tc.pass_cash;
         details.push({
           day_idx: di, date: day.date, method: 'pass', fare: tr.fare,
-          bus_before: tr.bus_before, bus_after: tr.bus_after, bus_fare: tr.bus_fare,
+          bus_before: tr.bus_before, bus_after: tr.bus_after, bus_fare: tr.bus_fare, bus_raw: busRaw,
           cash: tc.pass_cash, metro_cash: 0, bus_cash: tc.pass_bus,
           transfer_saved: tc.pass_transfer_saved, month_disc_saved: 0,
           m_after: m, source: tr.source, label: tr.label
@@ -430,7 +590,7 @@ function simulateDetailedWindow(days, a, b, passSet, mIn, threshold, discount, t
         m = tc.card_m_next;
         details.push({
           day_idx: di, date: day.date, method: 'card', fare: tr.fare,
-          bus_before: tr.bus_before, bus_after: tr.bus_after, bus_fare: tr.bus_fare,
+          bus_before: tr.bus_before, bus_after: tr.bus_after, bus_fare: tr.bus_fare, bus_raw: busRaw,
           cash: tc.card_total, metro_cash: tc.card_metro, bus_cash: tc.card_bus,
           transfer_saved: tc.card_transfer_saved, month_disc_saved: tc.card_month_disc_saved,
           m_after: m, source: tr.source, label: tr.label
@@ -1011,16 +1171,195 @@ function projectProfileProgress(profile, todayDate) {
   };
 }
 
-function solveAllStrategies(cfg) {
+// 回放 [startDate, todayDate - 1] 的历史日子：保留每日记录供日历查看与回溯修改，
+// 并精确推算出“今日早晨”的初始状态（有效次卡到期日/剩余次数 + 当月交通卡累计金额）。
+function replayPastWindow(cfg, policy, startDate, todayDate, adoptedPlan) {
+  const pastLen = diffDays(todayDate, startDate);
+  if (pastLen <= 0) return null;
+  const clampedLen = Math.min(pastLen, 400);
+  const actualStart = addDays(todayDate, -clampedLen);
+  const todayS = fmtDate(todayDate);
+  const todayMk = todayS.slice(0, 7);
+  const threshold = policy.monthly_discount_threshold;
+  const discount = policy.monthly_discount_rate;
+  const td = policy.transfer_discount;
+  const initM = Math.max(0, Number(cfg.initial_month_spend || 0));
+  const initEx = resolveExistingPass(cfg, policy, actualStart);
+  const pastDays = buildTimeline(cfg, actualStart, clampedLen);
+
+  // 若存在上次保存的采纳方案，优先按其中真实已激活的历史次卡窗口回放（改历史行程时不会凭空改变过去买过的卡）
+  const adoptedPasses = (adoptedPlan && Array.isArray(adoptedPlan.passes_schedule))
+    ? adoptedPlan.passes_schedule.filter((p) => !p.is_existing && p.activate_date && p.activate_date < todayS)
+    : [];
+
+  let pastCal = [];
+  let activePassState = null; // { tier_id, tier_name, expiry_date, remaining_rides }
+  let endM = initM;
+
+  if (adoptedPasses.length > 0 || initEx) {
+    let m = initM;
+    let prevM = pastDays.length ? pastDays[0].month : '';
+    let curPass = initEx
+      ? { seq: 0, tier_id: initEx.id || 'existing', tier_name: initEx.name || '已有次卡', expiry_date: initEx.expiry_date, remaining: initEx.remaining_rides }
+      : null;
+    const passByStart = {};
+    adoptedPasses.forEach((p, idx) => {
+      passByStart[p.activate_date] = {
+        seq: idx + 1,
+        tier_id: p.tier_id || 'p45',
+        tier_name: p.tier_name || '次卡',
+        price: p.price || 0,
+        expiry_date: p.natural_expiry || p.end_date,
+        remaining: p.rides_total || 0
+      };
+    });
+
+    for (let di = 0; di < pastDays.length; di++) {
+      const day = pastDays[di];
+      if (day.month !== prevM) { m = 0; prevM = day.month; }
+      const passEvents = [];
+      let passPurchaseCost = 0;
+
+      if (curPass && day.date > curPass.expiry_date) curPass = null;
+      if (passByStart[day.date]) {
+        const np = passByStart[day.date];
+        curPass = { seq: np.seq, tier_id: np.tier_id, tier_name: np.tier_name, expiry_date: np.expiry_date, remaining: np.remaining };
+        passPurchaseCost = np.price;
+        passEvents.push({ type: 'activate', tier_name: np.tier_name, price: np.price, expiry_date: np.expiry_date });
+      } else if (di === 0 && curPass && curPass.seq === 0) {
+        passEvents.push({ type: 'existing', tier_name: curPass.tier_name, expiry_date: curPass.expiry_date });
+      }
+
+      const dayTrips = [];
+      let passRides = 0, cardRides = 0, metroCash = 0, busCash = day.standalone_bus_cost || 0;
+      for (let j = 0; j < day.trips.length; j++) {
+        const tr = day.trips[j];
+        const tc = tripCosts(tr, m, threshold, discount, td);
+        let busRaw = round2((tr.bus_before + tr.bus_after) * (tr.bus_fare || 0));
+        if (Array.isArray(tr.bus_before_legs) || Array.isArray(tr.bus_after_legs)) {
+          let sum = 0;
+          (tr.bus_before_legs || []).forEach((x) => { sum += Math.max(0, Number(x.fare) || 0); });
+          (tr.bus_after_legs || []).forEach((x) => { sum += Math.max(0, Number(x.fare) || 0); });
+          busRaw = round2(sum);
+        }
+        const usePass = !!(curPass && curPass.remaining > 0 && tc.saving_if_pass > 0);
+        if (usePass) {
+          curPass.remaining -= 1;
+          passRides += 1;
+          busCash = round2(busCash + tc.pass_bus);
+          dayTrips.push({
+            day_idx: di, date: day.date, method: 'pass', fare: tr.fare,
+            bus_before: tr.bus_before, bus_after: tr.bus_after, bus_fare: tr.bus_fare, bus_raw: busRaw,
+            cash: tc.pass_cash, metro_cash: 0, bus_cash: tc.pass_bus,
+            transfer_saved: tc.pass_transfer_saved, month_disc_saved: 0,
+            m_after: m, source: tr.source, label: tr.label
+          });
+          if (curPass.remaining === 0) {
+            passEvents.push({ type: 'exhaust', tier_name: curPass.tier_name });
+          }
+        } else {
+          cardRides += 1;
+          m = tc.card_m_next;
+          metroCash = round2(metroCash + tc.card_metro);
+          busCash = round2(busCash + tc.card_bus);
+          dayTrips.push({
+            day_idx: di, date: day.date, method: 'card', fare: tr.fare,
+            bus_before: tr.bus_before, bus_after: tr.bus_after, bus_fare: tr.bus_fare, bus_raw: busRaw,
+            cash: tc.card_total, metro_cash: tc.card_metro, bus_cash: tc.card_bus,
+            transfer_saved: tc.card_transfer_saved, month_disc_saved: tc.card_month_disc_saved,
+            m_after: m, source: tr.source, label: tr.label
+          });
+        }
+      }
+      if (curPass && day.date === curPass.expiry_date && curPass.remaining > 0) {
+        passEvents.push({ type: 'expire', tier_name: curPass.tier_name });
+      }
+      const mode = passRides > 0 && cardRides > 0 ? 'mixed'
+        : (passRides > 0 ? 'pass' : (cardRides > 0 ? 'card' : 'rest'));
+      pastCal.push({
+        date: day.date, month: day.month, weekday: day.weekday, is_past: true,
+        holiday_name: day.holiday.holiday_name, holiday_tag: day.holiday.tag,
+        day_mode: mode, pass_rides: passRides, card_rides: cardRides,
+        metro_cash: metroCash, bus_cash: busCash,
+        cash_cost: round2(metroCash + busCash),
+        pass_purchase_cost: passPurchaseCost,
+        active_pass_id: curPass ? curPass.seq : null,
+        active_pass_name: curPass ? curPass.tier_name : '',
+        pass_remaining_after: curPass ? curPass.remaining : 0,
+        pass_events: passEvents,
+        trips: dayTrips
+      });
+    }
+    endM = (pastDays.length && pastDays[pastDays.length - 1].month === todayMk) ? round2(m) : 0;
+    if (curPass && curPass.expiry_date >= todayS && curPass.remaining > 0) {
+      activePassState = {
+        id: curPass.tier_id,
+        name: curPass.tier_name.startsWith('已有') ? curPass.tier_name : ('已有' + curPass.tier_name),
+        expiry_date: curPass.expiry_date,
+        end_idx: diffDays(parseDate(curPass.expiry_date), todayDate),
+        remaining_rides: curPass.remaining
+      };
+    }
+  } else {
+    // 未保存过采纳方案但起算日在过去：用 DP 回放历史段并得出今日初始状态
+    const pastOpt = solveDP(pastDays, clampedLen, policy, policy.pass_tiers, true, initEx, initM);
+    pastCal = (pastOpt.calendar || []).map((c) => Object.assign({}, c, { is_past: true }));
+    const lastDay = pastCal.length ? pastCal[pastCal.length - 1] : null;
+    if (lastDay && lastDay.month === todayMk) {
+      let mSum = 0;
+      for (let i = pastCal.length - 1; i >= 0; i--) {
+        if (pastCal[i].month !== todayMk) break;
+        mSum = round2(mSum + (pastCal[i].metro_cash || 0));
+      }
+      endM = Math.min(threshold, mSum);
+    } else {
+      endM = 0;
+    }
+    const activeP = (pastOpt.passes_schedule || []).find((p) => p.activate_date < todayS && todayS <= p.natural_expiry);
+    if (activeP && lastDay && lastDay.pass_remaining_after > 0) {
+      activePassState = {
+        id: activeP.tier_id || 'existing',
+        name: '已有' + (activeP.tier_name || '次卡'),
+        expiry_date: activeP.natural_expiry,
+        end_idx: diffDays(parseDate(activeP.natural_expiry), todayDate),
+        remaining_rides: lastDay.pass_remaining_after
+      };
+    }
+  }
+
+  return {
+    history_start_date: fmtDate(actualStart),
+    past_calendar: pastCal,
+    today_initial_month_spend: endM,
+    today_existing_pass: activePassState
+  };
+}
+
+function solveAllStrategies(cfg, opts) {
   const policy = Object.assign({}, DEFAULT_POLICY, cfg.policy || {});
   policy.pass_tiers = DEFAULT_PASS_TIERS;
-  const startDate = parseDate(cfg.start_date) || new Date();
+  const rawStartDate = parseDate(cfg.start_date) || new Date();
+  const todayDate = (opts && opts.todayDate) ? parseDate(fmtDate(opts.todayDate)) : parseDate(fmtDate(new Date()));
+  const adoptedPlan = (opts && opts.adoptedPlan) || null;
   const horizonDays = Math.max(30, Math.min(365, Number(cfg.horizon_days || 365)));
-  const initialMonthSpend = Math.max(0, Number(cfg.initial_month_spend || 0));
   const validDays = policy.valid_days || 31;
 
+  // 若起算日早于今天：先回放历史日子计算今日初始次卡与月累计，再从今天起推算完整 horizonDays
+  let startDate = rawStartDate;
+  let initialMonthSpend = Math.max(0, Number(cfg.initial_month_spend || 0));
+  let existingPass = null;
+  let pastReplay = null;
+
+  if (todayDate && diffDays(todayDate, rawStartDate) > 0) {
+    pastReplay = replayPastWindow(cfg, policy, rawStartDate, todayDate, adoptedPlan);
+    startDate = todayDate;
+    initialMonthSpend = pastReplay ? pastReplay.today_initial_month_spend : 0;
+    existingPass = pastReplay ? pastReplay.today_existing_pass : null;
+  } else {
+    existingPass = resolveExistingPass(cfg, policy, startDate);
+  }
+
   const daysFull = buildTimeline(cfg, startDate, horizonDays + validDays);
-  const existingPass = resolveExistingPass(cfg, policy, startDate);
 
   const allTiers = policy.pass_tiers;
   const lockedId = String(cfg.locked_tier_id || '').trim();
@@ -1099,9 +1438,13 @@ function solveAllStrategies(cfg) {
       merged.push(s);
     }
   });
+  const pastCal = (pastReplay && pastReplay.past_calendar) ? pastReplay.past_calendar : [];
   merged.forEach((s) => {
     if (s.merged_names.length) {
       s.subtitle = '同时等价于：' + s.merged_names.join(' / ');
+    }
+    if (pastCal.length) {
+      s.calendar = pastCal.concat(s.calendar || []);
     }
   });
 
@@ -1109,6 +1452,10 @@ function solveAllStrategies(cfg) {
     ok: true,
     start_date: fmtDate(startDate),
     end_date: fmtDate(addDays(startDate, horizonDays - 1)),
+    history_start_date: pastReplay ? pastReplay.history_start_date : fmtDate(startDate),
+    today_initial_state: pastReplay
+      ? { month_spend: pastReplay.today_initial_month_spend, pass: pastReplay.today_existing_pass }
+      : null,
     strategies: merged
   };
 }
