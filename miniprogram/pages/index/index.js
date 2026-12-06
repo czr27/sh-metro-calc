@@ -172,6 +172,7 @@ Page({
     recBusCount: '0',
     recWeekMap: { 0: false, 1: false, 2: false, 3: false, 4: false, 5: true, 6: false },
     oneOffEvents: [],
+    tripMethodOverrides: {},
 
     // Adv
     lockIdx: 0,
@@ -191,9 +192,11 @@ Page({
     activeMonth: '',
     calCells: [],
 
-    // Modal (sequential leg builder)
+    // Modal (sequential leg builder + repeat cycle)
     modalDay: null,
     modalMeta: '',
+    modalCanEditMethod: false,
+    modalDayRules: [],
     modalChain: [],
     modalAddKind: '',
     mLegMetroMode: 'fare',
@@ -206,6 +209,11 @@ Page({
     mLegBusFare: '2',
     mLegTransfer: false,
     showTransferHint: false,
+    mRepeatMode: 'once',
+    mRepWeekMap: {},
+    mRepInterval: '7',
+    mRepeatUntil: '',
+    mRepFollowHolidays: false,
     recBusTransfer: true,
 
     // Phone calendar reminders
@@ -842,6 +850,7 @@ Page({
       initial_month_spend: Number(d.initialMonthSpend || 0),
       recurring_rules: d.recurringRules,
       one_off_events: d.oneOffEvents,
+      trip_method_overrides: d.tripMethodOverrides || {},
       locked_tier_id: LOCK_IDS[d.lockIdx] || ''
     };
   },
@@ -885,12 +894,15 @@ Page({
       initialMonthSpend: String(cfg.initial_month_spend || 0),
       recurringRules: cfg.recurring_rules || [],
       oneOffEvents: cfg.one_off_events || [],
+      tripMethodOverrides: (cfg.trip_method_overrides && typeof cfg.trip_method_overrides === 'object')
+        ? JSON.parse(JSON.stringify(cfg.trip_method_overrides))
+        : {},
       lockIdx: Math.max(0, LOCK_IDS.indexOf(cfg.locked_tier_id || ''))
     });
   },
 
   // --- Calculate & Render ---
-  onCalculate(switchToPlan) {
+  onCalculate(switchToPlan, onDone) {
     const goPlan = switchToPlan === true || (switchToPlan && switchToPlan.type === 'tap');
     wx.showLoading({ title: '计算最优方案…' });
     setTimeout(() => {
@@ -915,7 +927,10 @@ Page({
           activeStrategyId: sid
         };
         if (goPlan) patch.mainTab = 'plan';
-        this.setData(patch, () => this._renderActiveStrategy());
+        this.setData(patch, () => {
+          this._renderActiveStrategy();
+          if (typeof onDone === 'function') onDone();
+        });
       } catch (e) {
         wx.showToast({ title: '计算异常', icon: 'none' });
       } finally {
@@ -1113,25 +1128,58 @@ Page({
         key: ds, dayNum, date: ds, out: false,
         day_mode: cd.day_mode, isToday: ds === this.data.today, isPast: !!cd.is_past,
         holiday_tag: cd.holiday_tag, actFlag, expFlag, exhFlag,
+        hasOverrideDiff: !!cd.has_override_diff,
         rideTxt, spendTxt: spend > 0 ? '¥' + spend : ''
       });
     }
     this.setData({ calCells: cells });
   },
 
-  // --- Day modal (sequential leg builder) ---
+  // --- Day modal (sequential leg builder + repeat cycle) ---
+  _buildModalDayRules(ds) {
+    const out = [];
+    (this.data.oneOffEvents || []).forEach((ev) => {
+      if (ev && ev.date === ds) {
+        out.push({
+          uid: ev.id,
+          isRecurring: false,
+          title: ev.action === 'skip_commute' ? '请假/不出门' : (ev.summary || ev.label || '临时行程'),
+          desc: ev.action === 'skip_commute' ? '取消当天常规通勤' : (ev.date + ' 仅当天生效')
+        });
+      }
+    });
+    (this.data.recurringRules || []).forEach((r) => {
+      if (opt.matchRecurringRuleOnDate(r, ds, this.data.startDate)) {
+        const rangeTxt = (r.start_date ? (r.start_date + '起') : '') + (r.end_date ? (' 至 ' + r.end_date) : ' 持续有效');
+        out.push({
+          uid: r.id,
+          isRecurring: true,
+          title: r.summary || r.name || '循环行程',
+          desc: `${r.desc || '周期重复'} · ${rangeTxt}${r.follow_holidays ? ' · 节假日跳过' : ''}`
+        });
+      }
+    });
+    return out;
+  },
+  _buildModalMeta(cd) {
+    const parts = [];
+    if (cd.holiday_name) parts.push(`${cd.holiday_name}(${cd.holiday_tag || ''})`);
+    if (cd.active_pass_name) parts.push(`持卡：${cd.active_pass_name}（日终剩${cd.pass_remaining_after}次）`);
+    if (cd.pass_purchase_cost > 0) parts.push(`当日购卡¥${cd.pass_purchase_cost}`);
+    return parts.join(' · ') || '普通日期';
+  },
   onTapDay(e) {
     const ds = e.currentTarget.dataset.date;
     if (!ds || !this._activeStrategyFull) return;
     const cd = this._activeStrategyFull.calendar.find((x) => x.date === ds);
     if (!cd) return;
-    const parts = [];
-    if (cd.holiday_name) parts.push(`${cd.holiday_name}(${cd.holiday_tag || ''})`);
-    if (cd.active_pass_name) parts.push(`持卡：${cd.active_pass_name}（日终剩${cd.pass_remaining_after}次）`);
-    if (cd.pass_purchase_cost > 0) parts.push(`当日购卡¥${cd.pass_purchase_cost}`);
+    const wMap = {};
+    wMap[cd.weekday] = true;
     this.setData({
       modalDay: cd,
-      modalMeta: parts.join(' · ') || '普通日期',
+      modalMeta: this._buildModalMeta(cd),
+      modalCanEditMethod: true,
+      modalDayRules: this._buildModalDayRules(ds),
       modalChain: [],
       modalAddKind: '',
       mLegMetroMode: 'fare',
@@ -1143,10 +1191,76 @@ Page({
       mLegRouteText: '',
       mLegBusFare: this.data.busFare || '2',
       mLegTransfer: false,
-      showTransferHint: false
+      showTransferHint: false,
+      mRepeatMode: 'once',
+      mRepWeekMap: wMap,
+      mRepInterval: '7',
+      mRepeatUntil: '',
+      mRepFollowHolidays: false
+    });
+  },
+  onSetTripMethod(e) {
+    const md = this.data.modalDay;
+    if (!md) return;
+    const ds = md.date;
+    const tripIdx = Number(e.currentTarget.dataset.idx);
+    const modeVal = e.currentTarget.dataset.ov; // 'auto' | 'pass' | 'card'
+    const key = String(tripIdx);
+    const curOv = (this.data.tripMethodOverrides && this.data.tripMethodOverrides[ds])
+      ? (this.data.tripMethodOverrides[ds][key] || '')
+      : '';
+    if ((modeVal === 'auto' && !curOv) || modeVal === curOv) return;
+
+    const nextAll = Object.assign({}, this.data.tripMethodOverrides || {});
+    if (modeVal === 'auto') {
+      if (nextAll[ds]) {
+        const nextDay = Object.assign({}, nextAll[ds]);
+        delete nextDay[key];
+        if (Object.keys(nextDay).length) nextAll[ds] = nextDay;
+        else delete nextAll[ds];
+      }
+    } else {
+      const nextDay = Object.assign({}, nextAll[ds] || {});
+      nextDay[key] = modeVal;
+      nextAll[ds] = nextDay;
+    }
+
+    this.setData({ tripMethodOverrides: nextAll }, () => {
+      this.onCalculate(false, () => {
+        const s = this._activeStrategyFull;
+        const updatedCd = s && Array.isArray(s.calendar) ? s.calendar.find((x) => x.date === ds) : null;
+        if (updatedCd && this.data.modalDay && this.data.modalDay.date === ds) {
+          this.setData({
+            modalDay: updatedCd,
+            modalMeta: this._buildModalMeta(updatedCd),
+            modalCanEditMethod: true
+          });
+          const tr = (updatedCd.trips || []).find((x, idx) => (x.trip_idx != null ? x.trip_idx : idx) === tripIdx);
+          if (tr && tr.override_unmet) {
+            wx.showToast({ title: '当天无可用次卡余次，已按交通卡计', icon: 'none', duration: 2200 });
+            return;
+          }
+        }
+        wx.showToast({
+          title: modeVal === 'auto'
+            ? '已恢复自动计算'
+            : (modeVal === 'pass' ? '已覆盖为用次卡' : '已覆盖为刷交通卡'),
+          icon: 'none',
+          duration: 1400
+        });
+      });
     });
   },
   onCloseModal() { this.setData({ modalDay: null, modalAddKind: '', showTransferHint: false }); },
+  onMRepeatMode(e) { this.setData({ mRepeatMode: e.currentTarget.dataset.v }); },
+  onToggleMRepWd(e) {
+    const w = Number(e.currentTarget.dataset.w);
+    const m = Object.assign({}, this.data.mRepWeekMap);
+    m[w] = !m[w];
+    this.setData({ mRepWeekMap: m });
+  },
+  onMRepeatUntilChange(e) { this.setData({ mRepeatUntil: e.detail.value }); },
+  onClearMRepeatUntil() { this.setData({ mRepeatUntil: '' }); },
   onPickAddKind(e) {
     const k = e.currentTarget.dataset.k;
     const nextKind = this.data.modalAddKind === k ? '' : k;
@@ -1224,20 +1338,89 @@ Page({
     const summary = this.data.modalChain
       .map((l) => `${l.kind === 'metro' ? '铁' : '公'}¥${l.fare}${l.transfer_from_prev ? '(换)' : ''}`)
       .join(' → ');
-    const list = this.data.oneOffEvents.concat([{
-      id: 'e_' + Date.now(),
-      date: ds,
-      action: 'add_chain',
-      label: '临时行程',
+    const cleanLegs = this.data.modalChain.map((l) => ({
+      kind: l.kind,
+      fare: l.fare,
+      transfer_from_prev: l.transfer_from_prev,
+      label: l.label
+    }));
+    const mode = this.data.mRepeatMode || 'once';
+    if (mode === 'once') {
+      const list = this.data.oneOffEvents.concat([{
+        id: 'e_' + Date.now(),
+        date: ds,
+        action: 'add_chain',
+        label: '临时行程',
+        summary,
+        legs: cleanLegs
+      }]);
+      this.setData({ oneOffEvents: list, modalDay: null, modalChain: [], modalAddKind: '' }, () => this.onCalculate());
+      return;
+    }
+
+    let desc = '';
+    let weekdays = [];
+    let intervalDays = 7;
+    if (mode === 'weekdays') {
+      weekdays = Object.keys(this.data.mRepWeekMap).filter((k) => this.data.mRepWeekMap[k]).map(Number).sort((a, b) => a - b);
+      if (!weekdays.length) {
+        wx.showToast({ title: '请至少选择一个星期', icon: 'none' });
+        return;
+      }
+      desc = '每周' + weekdays.map((w) => WD_LABELS[w]).join('/');
+    } else {
+      intervalDays = Math.max(1, Number(this.data.mRepInterval || 7) | 0);
+      desc = `每${intervalDays}天`;
+    }
+    const endDate = (this.data.mRepeatUntil || '').trim();
+    if (endDate && endDate < ds) {
+      wx.showToast({ title: '截止日期不能早于当天', icon: 'none' });
+      return;
+    }
+    const nextRecs = this.data.recurringRules.concat([{
+      id: 'rc_' + Date.now(),
+      name: '循环行程',
+      desc,
       summary,
-      legs: this.data.modalChain.map((l) => ({
-        kind: l.kind,
-        fare: l.fare,
-        transfer_from_prev: l.transfer_from_prev,
-        label: l.label
-      }))
+      kind: mode,
+      weekdays,
+      interval_days: intervalDays,
+      start_date: ds,
+      anchor_date: ds,
+      end_date: endDate,
+      follow_holidays: !!this.data.mRepFollowHolidays,
+      excluded_dates: [],
+      legs: cleanLegs
     }]);
-    this.setData({ oneOffEvents: list, modalDay: null, modalChain: [], modalAddKind: '' }, () => this.onCalculate());
+    this.setData({ recurringRules: nextRecs, modalDay: null, modalChain: [], modalAddKind: '' }, () => this.onCalculate());
+  },
+  onDeleteDayRule(e) {
+    if (!this.data.modalDay) return;
+    const ds = this.data.modalDay.date;
+    const uid = e.currentTarget.dataset.uid;
+    const isRec = e.currentTarget.dataset.rec === '1';
+    if (!isRec) {
+      const list = this.data.oneOffEvents.filter((x) => x.id !== uid);
+      this.setData({ oneOffEvents: list, modalDay: null }, () => this.onCalculate());
+      return;
+    }
+    wx.showActionSheet({
+      itemList: [`仅删除这一天（${ds}）`, '删除整个循环序列'],
+      success: (res) => {
+        if (res.tapIndex === 0) {
+          const nextRecs = this.data.recurringRules.map((r) => {
+            if (r.id !== uid) return r;
+            const ex = Array.isArray(r.excluded_dates) ? r.excluded_dates.slice() : [];
+            if (ex.indexOf(ds) < 0) ex.push(ds);
+            return Object.assign({}, r, { excluded_dates: ex });
+          });
+          this.setData({ recurringRules: nextRecs, modalDay: null }, () => this.onCalculate());
+        } else if (res.tapIndex === 1) {
+          const nextRecs = this.data.recurringRules.filter((r) => r.id !== uid);
+          this.setData({ recurringRules: nextRecs, modalDay: null }, () => this.onCalculate());
+        }
+      }
+    });
   },
   onModalSkip() {
     if (!this.data.modalDay) return;
@@ -1250,7 +1433,33 @@ Page({
   onModalClear() {
     if (!this.data.modalDay) return;
     const ds = this.data.modalDay.date;
-    const list = this.data.oneOffEvents.filter((e) => e.date !== ds);
-    this.setData({ oneOffEvents: list, modalDay: null }, () => this.onCalculate());
+    const nextOv = Object.assign({}, this.data.tripMethodOverrides || {});
+    delete nextOv[ds];
+    const matchedRecIds = (this.data.recurringRules || [])
+      .filter((r) => opt.matchRecurringRuleOnDate(r, ds, this.data.startDate))
+      .map((r) => r.id);
+    if (!matchedRecIds.length) {
+      const list = this.data.oneOffEvents.filter((e) => e.date !== ds);
+      this.setData({ oneOffEvents: list, tripMethodOverrides: nextOv, modalDay: null }, () => this.onCalculate());
+      return;
+    }
+    wx.showActionSheet({
+      itemList: [`仅清除当天（${ds}）的加趟、请假与刷卡覆盖`, '连同当天涉及的循环序列一起删除'],
+      success: (res) => {
+        const nextOneOff = this.data.oneOffEvents.filter((e) => e.date !== ds);
+        let nextRecs;
+        if (res.tapIndex === 0) {
+          nextRecs = this.data.recurringRules.map((r) => {
+            if (matchedRecIds.indexOf(r.id) < 0) return r;
+            const ex = Array.isArray(r.excluded_dates) ? r.excluded_dates.slice() : [];
+            if (ex.indexOf(ds) < 0) ex.push(ds);
+            return Object.assign({}, r, { excluded_dates: ex });
+          });
+        } else {
+          nextRecs = this.data.recurringRules.filter((r) => matchedRecIds.indexOf(r.id) < 0);
+        }
+        this.setData({ oneOffEvents: nextOneOff, recurringRules: nextRecs, tripMethodOverrides: nextOv, modalDay: null }, () => this.onCalculate());
+      }
+    });
   }
 });

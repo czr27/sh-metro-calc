@@ -135,78 +135,13 @@
     </view>
 
     <view class="btn-primary-lg" bindtap="onCalculate">计算近一年最优方案</view>
+    <view class="sub-muted" style="margin-top:10rpx;text-align:center;">提示：公交接驳、周期加趟或请假，可直接在「方案日历」点任意一天按顺序添加</view>
   </view>
 
-  <!-- 2. 折叠：公交配套 -->
-  <view class="card">
-    <view class="acc-head" data-k="openBus" bindtap="onToggleAcc">
-      <text class="card-title">2. 公交出行与换乘优惠</text>
-      <text class="sub-muted">{{busEnabled ? ('¥'+busFare + (busDetailed ? ' · 精细拆分' : (' · '+(busTransferCoupled?'120分换乘':'独立不耦合')))) : '未开启'}} {{openBus?'▴':'▾'}}</text>
-    </view>
-    <view class="acc-body" wx:if="{{openBus}}">
-      <view class="switch-row">
-        <text>开启公交出行费用统计</text>
-        <switch checked="{{busEnabled}}" color="#2563eb" bindchange="onBusEnabled"/>
-      </view>
-      <view wx:if="{{busEnabled}}">
-        <view class="row2 field">
-          <view class="col">
-            <text class="label">公交单程票价(元)</text>
-            <input class="input" type="digit" value="{{busFare}}" bindinput="onBusFareInput"/>
-          </view>
-          <view class="col" wx:if="{{!busDetailed}}">
-            <text class="label">每趟地铁配公交(次)</text>
-            <input class="input" type="number" value="{{busCountPerMetro}}" bindinput="onBusCountInput"/>
-          </view>
-        </view>
-        <view class="switch-row" wx:if="{{!busDetailed}}">
-          <text>与地铁120分钟内短时换乘(刷卡减1元)</text>
-          <switch checked="{{busTransferCoupled}}" color="#2563eb" data-f="busTransferCoupled" bindchange="onBoolField"/>
-        </view>
-        <view class="sub-muted" wx:if="{{!busDetailed && !busTransferCoupled}}" style="margin-bottom:8rpx;">已去耦：公交费照常计入总成本，但不产生公铁1元换乘优惠，不影响次卡选择。</view>
-
-        <view class="switch-row">
-          <text>展开精细设置（去/回程拆分与独立公交）</text>
-          <switch checked="{{busDetailed}}" color="#2563eb" bindchange="onBusDetailed"/>
-        </view>
-        <view wx:if="{{busDetailed}}">
-          <view class="row2 field">
-            <view class="col">
-              <text class="label">去程·地铁前公交(次)</text>
-              <input class="input" type="number" value="{{outBusBefore}}" data-f="outBusBefore" bindinput="onNumField"/>
-              <view class="switch-row"><text class="sub-muted">120分内换乘</text><switch checked="{{outBusBeforeTr}}" color="#2563eb" data-f="outBusBeforeTr" bindchange="onBoolField"/></view>
-            </view>
-            <view class="col">
-              <text class="label">去程·地铁后公交(次)</text>
-              <input class="input" type="number" value="{{outBusAfter}}" data-f="outBusAfter" bindinput="onNumField"/>
-              <view class="switch-row"><text class="sub-muted">120分内换乘</text><switch checked="{{outBusAfterTr}}" color="#2563eb" data-f="outBusAfterTr" bindchange="onBoolField"/></view>
-            </view>
-          </view>
-          <view class="row2 field">
-            <view class="col">
-              <text class="label">回程·地铁前公交(次)</text>
-              <input class="input" type="number" value="{{retBusBefore}}" data-f="retBusBefore" bindinput="onNumField"/>
-              <view class="switch-row"><text class="sub-muted">120分内换乘</text><switch checked="{{retBusBeforeTr}}" color="#2563eb" data-f="retBusBeforeTr" bindchange="onBoolField"/></view>
-            </view>
-            <view class="col">
-              <text class="label">回程·地铁后公交(次)</text>
-              <input class="input" type="number" value="{{retBusAfter}}" data-f="retBusAfter" bindinput="onNumField"/>
-              <view class="switch-row"><text class="sub-muted">120分内换乘</text><switch checked="{{retBusAfterTr}}" color="#2563eb" data-f="retBusAfterTr" bindchange="onBoolField"/></view>
-            </view>
-          </view>
-          <view class="field">
-            <text class="label">每日额外独立公交(次，与地铁去耦、不享公铁换乘)</text>
-            <input class="input" type="number" value="{{standaloneBusPerDay}}" data-f="standaloneBusPerDay" bindinput="onNumField"/>
-          </view>
-        </view>
-      </view>
-    </view>
-  </view>
-
-  <!-- 3. 折叠：已有次卡与本月累计（互斥） -->
+  <!-- 2. 折叠：已有次卡与本月累计（互斥） -->
   <view class="card">
     <view class="acc-head" data-k="openExisting" bindtap="onToggleAcc">
-      <text class="card-title">3. 已有次卡与本月累计</text>
+      <text class="card-title">2. 已有次卡与本月累计</text>
       <text class="sub-muted">{{existingMode==='none'?'无次卡':(existingMode==='by_expiry'?'按到期日':'按类型+激活日')}} {{openExisting?'▴':'▾'}}</text>
     </view>
     <view class="acc-body" wx:if="{{openExisting}}">
@@ -248,49 +183,10 @@
     </view>
   </view>
 
-  <!-- 4. 折叠：额外出行（循环 / 单次 / 请假） -->
-  <view class="card">
-    <view class="acc-head" data-k="openExtra" bindtap="onToggleAcc">
-      <text class="card-title">4. 额外出行（循环 / 单次 / 请假）</text>
-      <text class="sub-muted">{{recurringRules.length}}循环 / {{oneOffEvents.length}}单次 {{openExtra?'▴':'▾'}}</text>
-    </view>
-    <view class="acc-body" wx:if="{{openExtra}}">
-      <view class="mini-item" wx:for="{{recurringRules}}" wx:key="id">
-        <view>
-          <view style="font-weight:700;">{{item.name}}（{{item.desc}}）</view>
-          <view class="sub-muted">地铁{{item.trips}}趟 × ¥{{item.fare}} · 配公交{{item.bus_count}}次{{item.bus_count>0?(item.bus_transfer_coupled===false?'(无换乘)':'(含换乘)'):''}}</view>
-        </view>
-        <view class="btn-sm btn-sm-danger" data-i="{{index}}" bindtap="onDelRec">删</view>
-      </view>
-      <view class="row3 field">
-        <view class="col"><text class="label">循环地铁趟数</text><input class="input" type="number" value="{{recTrips}}" data-f="recTrips" bindinput="onNumField"/></view>
-        <view class="col"><text class="label">地铁单程票价</text><input class="input" type="digit" value="{{recFare}}" data-f="recFare" bindinput="onNumField"/></view>
-        <view class="col"><text class="label">每趟配公交</text><input class="input" type="number" value="{{recBusCount}}" data-f="recBusCount" bindinput="onNumField"/></view>
-      </view>
-      <view class="switch-row" style="margin-bottom:8rpx;">
-        <text class="sub-muted">配公交时享公铁120分换乘优惠（省¥1）</text>
-        <switch checked="{{recBusTransfer}}" color="#2563eb" data-f="recBusTransfer" bindchange="onBoolField"/>
-      </view>
-      <view class="chips">
-        <view class="chip {{recWeekMap[index]?'on':''}}" wx:for="{{wdLabels}}" wx:key="*this" data-w="{{index}}" bindtap="onToggleRecWd">周{{item}}</view>
-      </view>
-      <view class="btn-sm btn-sm-primary" style="text-align:center;margin-bottom:18rpx;" bindtap="onAddRec">+ 添加每周循环出行</view>
-
-      <view class="mini-item" wx:for="{{oneOffEvents}}" wx:key="id">
-        <view>
-          <view style="font-weight:700;">{{item.date}} · {{item.label}}</view>
-          <view class="sub-muted">{{item.action==='skip_commute'?'请假/取消通勤':(item.action==='add_chain'?item.summary:('地铁'+item.trips+'趟 × ¥'+item.fare+(item.bus_count>0?(' · 公交¥'+(item.bus_fare!=null?item.bus_fare:busFare)+(item.bus_transfer_coupled===false?'(无换乘)':'(含换乘)')):'')))}}</view>
-        </view>
-        <view class="btn-sm btn-sm-danger" data-i="{{index}}" bindtap="onDelEv">删</view>
-      </view>
-      <view class="sub-muted">提示：也可直接点击下方日历的任意一天快速标记请假或临时加趟。</view>
-    </view>
-  </view>
-
-  <!-- 5. 折叠：策略约束 -->
+  <!-- 3. 折叠：策略约束 -->
   <view class="card">
     <view class="acc-head" data-k="openAdv" bindtap="onToggleAcc">
-      <text class="card-title">5. 策略约束（锁定单档/时长）</text>
+      <text class="card-title">3. 策略约束（锁定单档/时长）</text>
       <text class="sub-muted">{{lockLabels[lockIdx]}} {{openAdv?'▴':'▾'}}</text>
     </view>
     <view class="acc-body" wx:if="{{openAdv}}">
@@ -381,6 +277,7 @@
       <text><text class="dot" style="background:#d97706;"></text>混用</text>
       <text><text class="dot" style="background:#059669;"></text>激活</text>
       <text><text class="dot" style="background:#dc2626;"></text>到期/休</text>
+      <text><text class="c-star" style="margin-right:4rpx;">*</text>手动覆盖</text>
     </view>
     <view class="cal-dow-row">
       <view class="cal-dow" wx:for="{{wdLabels}}" wx:key="*this">周{{item}}</view>
@@ -389,7 +286,7 @@
       <view class="cal-cell" wx:for="{{calCells}}" wx:key="key">
         <view class="cal-inner {{item.empty?'empty':(item.out?'out':'mode-'+item.day_mode)}} {{item.isPast?'past':''}} {{item.isToday?'today':''}}" data-date="{{item.date}}" bindtap="onTapDay">
           <view class="c-top" wx:if="{{!item.empty}}">
-            <text class="c-num">{{item.dayNum}}</text>
+            <text class="c-num">{{item.dayNum}}<text class="c-star" wx:if="{{item.hasOverrideDiff}}">*</text></text>
             <text class="c-tag-off" wx:if="{{item.holiday_tag==='休'}}">休</text>
             <text class="c-tag-work" wx:if="{{item.holiday_tag==='班'}}">班</text>
           </view>
@@ -617,19 +514,52 @@
 <view class="modal-mask" wx:if="{{modalDay}}" catchtap="onCloseModal">
   <view class="modal-sheet" catchtap="noop">
     <view class="card-head">
-      <text class="card-title">{{modalDay.date}}（周{{wdLabels[modalDay.weekday]}}）</text>
+      <text class="card-title">{{modalDay.date}}（周{{wdLabels[modalDay.weekday]}}）{{modalDay.is_past ? ' · 历史' : (modalDay.date===today ? ' · 今天' : '')}}</text>
       <text class="sub-muted" bindtap="onCloseModal" style="font-size:34rpx;padding:0 10rpx;">×</text>
     </view>
     <view class="sub-muted" style="margin-bottom:14rpx;">{{modalMeta}}</view>
     <view wx:if="{{!modalDay.trips.length}}" class="sub-muted" style="margin-bottom:14rpx;">当天无地铁行程</view>
-    <view class="trip-card" wx:for="{{modalDay.trips}}" wx:key="index">
-      <view>
-        <view style="font-weight:700;">#{{index+1}} {{item.label}} · 地铁¥{{item.fare}}{{item.bus_before+item.bus_after>0?' + 公交'+(item.bus_before+item.bus_after)+'次(原¥'+(item.bus_raw!=null?item.bus_raw:(item.bus_before+item.bus_after)*item.bus_fare)+')':''}}</view>
-        <view class="sub-muted">{{item.method==='pass'?'次卡抵地铁':'地铁实付¥'+item.metro_cash}}{{item.bus_cash>0?' + 公交实付¥'+item.bus_cash:''}}{{item.transfer_saved>0?' · 换乘省¥'+item.transfer_saved:''}}{{item.month_disc_saved>0?' · 9折省¥'+item.month_disc_saved:''}} · 月累¥{{item.m_after}}</view>
+    <view class="past-edit-tip" wx:if="{{modalCanEditMethod && modalDay.trips.length}}">
+      每趟地铁默认自动计算刷卡方式；可随时手动覆盖为「次卡」或「交通卡」，与自动计算不同时日历日期旁将标注 *。
+    </view>
+    <view class="trip-card {{item.method_override ? 'is-overridden' : ''}}" wx:for="{{modalDay.trips}}" wx:key="index">
+      <view class="trip-main">
+        <view style="min-width:0;flex:1;">
+          <view style="font-weight:700;">#{{index+1}} {{item.label}} · 地铁¥{{item.fare}}{{item.bus_before+item.bus_after>0?' + 公交'+(item.bus_before+item.bus_after)+'次(原¥'+(item.bus_raw!=null?item.bus_raw:(item.bus_before+item.bus_after)*item.bus_fare)+')':''}}</view>
+          <view class="sub-muted">{{item.method==='pass'?'次卡抵地铁':'地铁实付¥'+item.metro_cash}}{{item.bus_cash>0?' + 公交实付¥'+item.bus_cash:''}}{{item.transfer_saved>0?' · 换乘省¥'+item.transfer_saved:''}}{{item.month_disc_saved>0?' · 9折省¥'+item.month_disc_saved:''}} · 月累¥{{item.m_after}}</view>
+        </view>
+        <view style="text-align:right;flex-shrink:0;margin-left:10rpx;">
+          <view>
+            <text class="badge badge-mixed" style="margin-right:6rpx;" wx:if="{{item.method_override}}">手动</text>
+            <text class="badge {{item.method==='pass'?'badge-pass':''}}">{{item.method==='pass'?'用次卡':'刷交通卡'}}</text>
+          </view>
+          <view style="font-weight:700;margin-top:4rpx;">实付 ¥{{item.cash}}</view>
+        </view>
       </view>
-      <view style="text-align:right;flex-shrink:0;">
-        <text class="badge {{item.method==='pass'?'badge-pass':''}}">{{item.method==='pass'?'用次卡':'刷交通卡'}}</text>
-        <view style="font-weight:700;margin-top:4rpx;">实付 ¥{{item.cash}}</view>
+      <view class="trip-unmet-warn" wx:if="{{item.override_unmet}}">
+        ⚠ 当天无可用次卡余次，已自动按交通卡计（可切回「自动」或调整之前行程）
+      </view>
+      <view class="trip-method-bar" wx:if="{{modalCanEditMethod}}">
+        <text class="trip-method-lbl">实际刷卡方式</text>
+        <view class="method-seg">
+          <view class="method-btn {{!item.method_override?'on':''}}" data-idx="{{item.trip_idx!=null?item.trip_idx:index}}" data-ov="auto" bindtap="onSetTripMethod">自动</view>
+          <view class="method-btn {{item.method_override==='pass'?'on-pass':''}}" data-idx="{{item.trip_idx!=null?item.trip_idx:index}}" data-ov="pass" bindtap="onSetTripMethod">次卡</view>
+          <view class="method-btn {{item.method_override==='card'?'on-card':''}}" data-idx="{{item.trip_idx!=null?item.trip_idx:index}}" data-ov="card" bindtap="onSetTripMethod">交通卡</view>
+        </view>
+      </view>
+    </view>
+
+    <!-- 当天生效的自定义/循环加趟记录（可单删或删整条循环序列） -->
+    <view style="border-top:2rpx solid #f1f5f9;margin-top:12rpx;padding-top:12rpx;" wx:if="{{modalDayRules.length}}">
+      <view class="label" style="margin-bottom:8rpx;">当天生效的加趟/请假记录</view>
+      <view class="mini-item" wx:for="{{modalDayRules}}" wx:key="uid">
+        <view style="min-width:0;flex:1;">
+          <view style="font-weight:700;font-size:24rpx;">
+            <text class="badge {{item.isRecurring?'badge-pass':'badge-ok'}}" style="margin-right:8rpx;">{{item.isRecurring?'循环':'单次'}}</text>{{item.title}}
+          </view>
+          <view class="sub-muted" style="margin-top:4rpx;">{{item.desc}}</view>
+        </view>
+        <view class="btn-sm btn-sm-danger" data-uid="{{item.uid}}" data-rec="{{item.isRecurring?'1':'0'}}" bindtap="onDeleteDayRule">删</view>
       </view>
     </view>
 
@@ -727,7 +657,39 @@
         <view class="btn-sm btn-sm-primary" style="text-align:center;margin-top:10rpx;" bindtap="onConfirmAddLeg">加入行程链（🚌 公交 ¥{{mLegBusFare}}）</view>
       </view>
 
-      <view class="btn-primary-lg" wx:if="{{modalChain.length}}" bindtap="onModalSubmitChain">确认注入这 {{modalChain.length}} 段行程并重算</view>
+      <!-- 重复周期设置（仅当天 / 每周X / 每N天 & 截止日期） -->
+      <view class="leg-editor" wx:if="{{modalChain.length}}">
+        <view class="label" style="margin-bottom:8rpx;">生效周期</view>
+        <view class="seg">
+          <view class="seg-btn {{mRepeatMode==='once'?'on':''}}" data-v="once" bindtap="onMRepeatMode">仅当天</view>
+          <view class="seg-btn {{mRepeatMode==='weekdays'?'on':''}}" data-v="weekdays" bindtap="onMRepeatMode">每周固定</view>
+          <view class="seg-btn {{mRepeatMode==='every_n_days'?'on':''}}" data-v="every_n_days" bindtap="onMRepeatMode">每 N 天</view>
+        </view>
+        <view class="chips" wx:if="{{mRepeatMode==='weekdays'}}">
+          <view class="chip {{mRepWeekMap[index]?'on':''}}" wx:for="{{wdLabels}}" wx:key="*this" data-w="{{index}}" bindtap="onToggleMRepWd">周{{item}}</view>
+        </view>
+        <view class="field" wx:if="{{mRepeatMode==='every_n_days'}}">
+          <text class="label">每隔多少天重复一次（从 {{modalDay.date}} 起）</text>
+          <input class="input" type="number" value="{{mRepInterval}}" data-f="mRepInterval" bindinput="onNumField" placeholder="如：2 或 7"/>
+        </view>
+        <view wx:if="{{mRepeatMode!=='once'}}">
+          <view class="row2 field" style="align-items:flex-end;">
+            <view class="col">
+              <text class="label">截止日期（可选）</text>
+              <picker class="picker-box" mode="date" value="{{mRepeatUntil}}" bindchange="onMRepeatUntilChange">{{mRepeatUntil || '不限（到规划结束）'}}</picker>
+            </view>
+            <view class="btn-sm" wx:if="{{mRepeatUntil}}" bindtap="onClearMRepeatUntil">不限</view>
+          </view>
+          <view class="switch-row">
+            <text class="sub-muted">法定节假日自动跳过</text>
+            <switch checked="{{mRepFollowHolidays}}" color="#2563eb" data-f="mRepFollowHolidays" bindchange="onBoolField"/>
+          </view>
+        </view>
+      </view>
+
+      <view class="btn-primary-lg" wx:if="{{modalChain.length}}" bindtap="onModalSubmitChain">
+        {{mRepeatMode==='once'?('确认注入当天 '+modalChain.length+' 段行程并重算'):('确认注入循环行程（'+modalChain.length+'段）并重算')}}
+      </view>
     </view>
   </view>
 </view>

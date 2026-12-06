@@ -165,7 +165,8 @@ def api_calculate():
                 )
                 if fare_res.get("ok"):
                     cfg["base_fare"] = fare_res["fare"]
-        res = solve_all_strategies(cfg)
+        adopted_plan = cfg.pop("adopted_plan", None)
+        res = solve_all_strategies(cfg, adopted_plan=adopted_plan if isinstance(adopted_plan, dict) else None)
         return jsonify(res)
     except Exception as e:
         return jsonify({"ok": False, "error": str(e)}), 400
@@ -217,6 +218,7 @@ def api_get_profile(pid: str):
                 "name": p.get("name") or "未命名档案",
                 "updated_at": p.get("updated_at") or "",
                 "config": p.get("config") or {},
+                "adopted_plan": p.get("adopted_plan") or None,
                 "has_adopted_plan": bool((p.get("adopted_plan") or {}).get("calendar")),
                 "adopted_strategy_name": (p.get("adopted_plan") or {}).get("strategy_name") or "",
             },

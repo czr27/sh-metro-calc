@@ -374,10 +374,12 @@
   .cal-cell.mode-pass { background: var(--pass-soft); border-color: rgba(124, 58, 237, 0.32); }
   .cal-cell.mode-card { background: var(--cardpay-soft); border-color: rgba(2, 132, 199, 0.32); }
   .cal-cell.mode-mixed { background: var(--mixed-soft); border-color: rgba(217, 119, 6, 0.45); }
+  .cal-cell.is-past { opacity: 0.72; border-style: dashed; }
   .cal-cell.is-today { box-shadow: inset 0 0 0 2px var(--accent); }
 
   .c-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 2px; }
   .c-day { font-size: 12.5px; font-weight: 700; line-height: 1.1; }
+  .c-star { color: var(--mixed); font-weight: 900; margin-left: 1px; }
   .c-htag {
     font-size: 10px; font-weight: 700; padding: 1px 4px; border-radius: 4px; line-height: 1.1;
   }
@@ -393,6 +395,7 @@
   .c-flag.exp { background: var(--danger); color: #fff; }
   .c-flag.exh { background: var(--mixed); color: #fff; }
   .c-flag.note { background: var(--accent); color: #fff; }
+  .c-flag.manual { background: #6366f1; color: #fff; }
 
   .c-bot {
     font-size: 10px; color: var(--muted); display: flex;
@@ -419,6 +422,32 @@
     display: flex; align-items: center; justify-content: space-between;
     margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--line);
   }
+  .chain-list {
+    background: var(--card-2); border: 1px solid var(--line);
+    border-radius: 10px; padding: 6px 10px; margin-bottom: 10px;
+  }
+  .chain-item {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 12.5px;
+  }
+  .chain-item:last-child { border-bottom: 0; }
+  .leg-editor {
+    background: var(--card-2); border: 1px solid var(--accent-soft);
+    border-radius: 10px; padding: 10px; margin-bottom: 10px;
+  }
+  .hint-row { display: inline-flex; align-items: center; gap: 6px; }
+  .info-icon {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 18px; height: 18px; border-radius: 50%;
+    background: var(--cardpay-soft); color: var(--cardpay);
+    font-size: 11px; font-weight: 800; cursor: pointer; border: 0; padding: 0;
+  }
+  .transfer-hint-box {
+    background: var(--mixed-soft); border: 1px solid rgba(217, 119, 6, 0.35);
+    border-radius: 8px; padding: 8px 10px; margin-top: 6px;
+    font-size: 11.5px; line-height: 1.5; color: var(--mixed);
+  }
+  .chips-row { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px; }
   .modal-head h3 { margin: 0; font-size: 15px; }
   .close-x {
     border: 0; background: transparent; font-size: 22px; color: var(--muted); line-height: 1;
@@ -426,7 +455,39 @@
   .trip-row {
     background: var(--card-2); border: 1px solid var(--line); border-radius: 9px;
     padding: 8px 10px; margin-bottom: 6px; font-size: 12px;
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  .trip-row.is-overridden {
+    border-color: rgba(99, 102, 241, 0.45);
+  }
+  .trip-main {
     display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  }
+  .trip-method-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding-top: 6px; border-top: 1px dashed var(--line);
+  }
+  .trip-method-lbl { font-size: 11px; color: var(--muted); }
+  .method-seg {
+    display: inline-flex; background: var(--card); border: 1px solid var(--line);
+    border-radius: 7px; padding: 2px; gap: 2px;
+  }
+  .method-seg button {
+    border: 0; background: transparent; color: var(--muted);
+    padding: 2px 9px; border-radius: 5px; font-size: 11.5px; font-weight: 500;
+    transition: all 0.12s;
+  }
+  .method-seg button:hover { color: var(--text); }
+  .method-seg button.on { background: var(--accent); color: #fff; font-weight: 700; }
+  .method-seg button.on-pass { background: var(--pass); color: #fff; font-weight: 700; }
+  .method-seg button.on-card { background: var(--cardpay); color: #fff; font-weight: 700; }
+  .trip-unmet-warn {
+    font-size: 11px; color: var(--mixed); background: var(--mixed-soft);
+    border-radius: 6px; padding: 4px 7px;
+  }
+  .past-edit-tip {
+    font-size: 11.5px; color: var(--muted); background: var(--accent-soft);
+    border-radius: 8px; padding: 6px 9px; margin-bottom: 8px; line-height: 1.45;
   }
   .toast {
     position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%);
@@ -854,6 +915,7 @@
         <span><i class="dot" style="background:var(--mixed);"></i>当天混用</span>
         <span><i class="dot" style="background:var(--ok);"></i>购/激活次卡</span>
         <span><i class="dot" style="background:var(--danger);"></i>到期/休</span>
+        <span><strong style="color:var(--mixed);margin-right:2px;">*</strong>手动覆盖(异于自动)</span>
       </div>
       <div class="cal-grid" id="calGrid"></div>
     </div>
@@ -926,21 +988,126 @@
     <div id="dayModalMeta" class="muted" style="margin-bottom:10px;"></div>
     <div id="dayModalTrips"></div>
 
+    <div id="dayModalRulesWrap" style="display:none;border-top:1px solid var(--line);margin-top:10px;padding-top:10px;">
+      <div style="font-size:12px;font-weight:700;color:var(--muted);margin-bottom:6px;">当天生效的加趟/请假记录</div>
+      <div id="dayModalRulesList"></div>
+    </div>
+
     <div style="border-top:1px solid var(--line);margin-top:12px;padding-top:12px;">
-      <div style="font-weight:700;font-size:13px;margin-bottom:8px;">快速注入当天变动并立即重算</div>
+      <div style="font-weight:700;font-size:13px;margin-bottom:8px;">编辑当天变动（按顺序添加行程）</div>
       <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;">
         <button class="btn danger" id="btnDaySkip" type="button">标记请假/不出门</button>
-        <button class="btn" id="btnDayClearEv" type="button">清除当天自定义事件</button>
+        <button class="btn" id="btnDayClearEv" type="button">清除当天自定义</button>
       </div>
-      <div class="row3 field">
-        <div><label>加地铁趟数</label><input type="number" id="mAddTrips" min="1" max="10" value="2"/></div>
-        <div><label>地铁单程票价(元)</label><input type="number" id="mAddFare" min="1" max="30" step="0.5" value="5"/></div>
-        <div><label>每趟配公交(次)</label><input type="number" id="mAddBus" min="0" max="3" value="0"/></div>
+
+      <div id="modalChainWrap" class="chain-list" style="display:none;"></div>
+
+      <div class="row2" style="margin-bottom:10px;">
+        <button class="btn" id="btnPickAddMetro" type="button">+ 添加地铁</button>
+        <button class="btn" id="btnPickAddBus" type="button">+ 添加公交</button>
       </div>
-      <div class="row2">
-        <input type="text" id="mAddLabel" placeholder="备注（如：看电影/见客户）"/>
-        <button class="btn primary" id="btnDayAddTrip" type="button">+ 注入临时行程并重算</button>
+
+      <!-- 添加地铁 -->
+      <div class="leg-editor" id="legMetroEditor" style="display:none;">
+        <div class="seg" id="mLegMetroModeSeg" style="margin-bottom:8px;">
+          <button type="button" class="on" data-v="fare">填票价</button>
+          <button type="button" data-v="station">选起终点</button>
+        </div>
+        <div id="mLegFareBox">
+          <div class="chips-row" id="mLegFareChips">
+            <button type="button" class="chip" data-f="3">¥3</button>
+            <button type="button" class="chip" data-f="4">¥4</button>
+            <button type="button" class="chip" data-f="5">¥5</button>
+            <button type="button" class="chip" data-f="6">¥6</button>
+            <button type="button" class="chip" data-f="7">¥7</button>
+            <button type="button" class="chip" data-f="8">¥8</button>
+          </div>
+          <input type="number" id="mLegFare" min="1" max="30" step="0.5" value="5" placeholder="输入地铁单程票价"/>
+        </div>
+        <div id="mLegStationBox" style="display:none;">
+          <div class="row2 field">
+            <div class="ac-wrap">
+              <label>起点站</label>
+              <input type="text" id="mLegOrigin" placeholder="如：莘庄" autocomplete="off"/>
+              <div class="ac-list" id="mLegOriginAc"></div>
+            </div>
+            <div class="ac-wrap">
+              <label>终点站</label>
+              <input type="text" id="mLegDest" placeholder="如：陆家嘴" autocomplete="off"/>
+              <div class="ac-list" id="mLegDestAc"></div>
+            </div>
+          </div>
+          <div class="muted" id="mLegRouteInfo" style="margin-bottom:6px;"></div>
+        </div>
+        <div class="switch-row" style="margin-top:8px;">
+          <span class="hint-row">
+            <span class="muted">与上段临近（120分换乘优惠）</span>
+            <button type="button" class="info-icon" id="btnTransferHintMetro">!</button>
+          </span>
+          <input type="checkbox" id="mLegMetroTransfer"/>
+        </div>
+        <div class="transfer-hint-box" id="transferHintMetroBox" style="display:none;">
+          勾选代表与上一段行程在 120 分钟换乘窗内。若两端同刷交通卡可减免 ¥1；若本段或上段改刷次卡，则该次公铁换乘优惠失效。算法会自动权衡“用次卡”还是“提前刷交通卡”，全局选出最省组合。
+        </div>
+        <button class="btn primary" id="btnConfirmAddMetro" type="button" style="width:100%;margin-top:8px;">加入行程链（🚇 地铁）</button>
       </div>
+
+      <!-- 添加公交 -->
+      <div class="leg-editor" id="legBusEditor" style="display:none;">
+        <div class="field">
+          <label>公交票价（元）</label>
+          <input type="number" id="mLegBusFare" min="0.5" max="30" step="0.5" value="2" placeholder="如：2"/>
+        </div>
+        <div class="switch-row">
+          <span class="hint-row">
+            <span class="muted">与上段临近（120分换乘优惠）</span>
+            <button type="button" class="info-icon" id="btnTransferHintBus">!</button>
+          </span>
+          <input type="checkbox" id="mLegBusTransfer"/>
+        </div>
+        <div class="transfer-hint-box" id="transferHintBusBox" style="display:none;">
+          勾选代表与上一段行程在 120 分钟换乘窗内。若上段地铁刷交通卡，本段公交立减 ¥1；若上段地铁刷次卡，本段公交不享公铁换乘优惠。算法会自动权衡是否改刷交通卡，全局算最优。
+        </div>
+        <button class="btn primary" id="btnConfirmAddBus" type="button" style="width:100%;margin-top:8px;">加入行程链（🚌 公交）</button>
+      </div>
+
+      <!-- 生效周期 -->
+      <div class="leg-editor" id="modalRepeatEditor" style="display:none;">
+        <label style="display:block;margin-bottom:6px;">生效周期</label>
+        <div class="seg" id="mRepeatModeSeg" style="margin-bottom:8px;">
+          <button type="button" class="on" data-v="once">仅当天</button>
+          <button type="button" data-v="weekdays">每周固定</button>
+          <button type="button" data-v="every_n_days">每 N 天</button>
+        </div>
+        <div class="chips" id="mRepWeekdayChips" style="display:none;margin-bottom:8px;">
+          <button type="button" class="chip" data-w="0">周一</button>
+          <button type="button" class="chip" data-w="1">周二</button>
+          <button type="button" class="chip" data-w="2">周三</button>
+          <button type="button" class="chip" data-w="3">周四</button>
+          <button type="button" class="chip" data-w="4">周五</button>
+          <button type="button" class="chip" data-w="5">周六</button>
+          <button type="button" class="chip" data-w="6">周日</button>
+        </div>
+        <div class="field" id="mRepIntervalBox" style="display:none;">
+          <label id="mRepIntervalLabel">每隔多少天重复一次</label>
+          <input type="number" id="mRepInterval" min="1" max="365" value="7"/>
+        </div>
+        <div id="mRepExtraBox" style="display:none;">
+          <div class="row2 field" style="align-items:flex-end;">
+            <div>
+              <label>截止日期（可选）</label>
+              <input type="date" id="mRepeatUntil"/>
+            </div>
+            <button class="btn" id="btnClearMRepeatUntil" type="button">不限</button>
+          </div>
+          <div class="switch-row">
+            <span class="muted">法定节假日自动跳过</span>
+            <input type="checkbox" id="mRepFollowHolidays"/>
+          </div>
+        </div>
+      </div>
+
+      <button class="btn primary" id="btnModalSubmitChain" type="button" style="width:100%;display:none;">确认注入行程并重算</button>
     </div>
   </div>
 </div>
@@ -989,13 +1156,21 @@
     existingMode: "none",
     recurringRules: [],
     oneOffEvents: [],
+    tripMethodOverrides: {},
     currentProfileId: "",
     currentProfileName: "",
+    adoptedPlan: null,
     pendingProjection: null,
     lastResult: null,
     activeStrategyId: "optimal_mix",
     activeMonth: "",
     modalDate: "",
+    modalDay: null,
+    modalChain: [],
+    modalAddKind: "",
+    mLegMetroMode: "fare",
+    mRepeatMode: "once",
+    mRepWeekdays: {},
   };
 
   function toast(msg) {
@@ -1073,13 +1248,17 @@
       $("existingSummaryTag").textContent = `激活 ${$("existingActivationDate").value || "未填"}`;
     }
 
-    $("extraSummaryTag").textContent = `${state.recurringRules.length}循环 / ${state.oneOffEvents.length}单次`;
+    const ovCount = Object.values(state.tripMethodOverrides || {}).reduce(
+      (acc, obj) => acc + (obj && typeof obj === "object" ? Object.keys(obj).length : 0),
+      0
+    );
+    $("extraSummaryTag").textContent = `${state.recurringRules.length}循环 / ${state.oneOffEvents.length}单次` + (ovCount > 0 ? ` / ${ovCount}手改` : "");
     const lockTxt = $("lockedTierId").value ? $("lockedTierId").selectedOptions[0].textContent : "混选";
     $("advSummaryTag").textContent = `${$("horizonDays").value}天 · ${lockTxt}`;
   }
 
   // --- Station autocomplete ---
-  function setupAutocomplete(inputEl, listEl) {
+  function setupAutocomplete(inputEl, listEl, onSelect) {
     let timer = null;
     async function search() {
       const q = inputEl.value.trim();
@@ -1094,7 +1273,8 @@
           e.preventDefault();
           inputEl.value = st.name;
           listEl.classList.remove("open");
-          tryEstimateStationFare();
+          if (typeof onSelect === "function") onSelect();
+          else tryEstimateStationFare();
         });
         listEl.appendChild(div);
       });
@@ -1147,16 +1327,18 @@
     const rl = $("recurringList");
     rl.innerHTML = "";
     state.recurringRules.forEach((r, i) => {
-      const desc = r.kind === "weekdays"
+      const desc = r.desc || (r.kind === "weekdays"
         ? `每周${(r.weekdays || []).map((w) => WD_NAMES[w]).join("/")}`
-        : `每${r.interval_days}天(自${r.anchor_date || "今"})`;
-      const busTxt = r.bus_count > 0 ? ` · 配${r.bus_count}次公交` : "";
+        : `每${r.interval_days || 7}天(自${r.anchor_date || r.start_date || "今"})`);
+      const detail = Array.isArray(r.legs) && r.legs.length
+        ? (r.summary || `${r.legs.length}段行程链`)
+        : `${r.trips}趟 × ¥${r.fare}${r.bus_count > 0 ? ` · 配${r.bus_count}次公交` : ""}`;
       const div = document.createElement("div");
       div.className = "mini-item";
       div.innerHTML = `
         <div>
           <div><strong>${r.name || "循环出行"}</strong> (${desc})</div>
-          <div class="meta">${r.trips}趟 × ¥${r.fare}${busTxt}</div>
+          <div class="meta">${detail}</div>
         </div>
         <button class="btn danger" type="button" data-del-rec="${i}" style="height:26px;padding:0 8px;">删</button>
       `;
@@ -1169,6 +1351,7 @@
     sortedEvs.forEach(({ e, i }) => {
       let desc = "";
       if (e.action === "skip_commute") desc = "请假/取消通勤";
+      else if (e.action === "add_chain") desc = e.summary || `${(e.legs || []).length}段行程链`;
       else if (e.action === "add_trips") desc = `加${e.trips}趟 × ¥${e.fare}` + (e.bus_count > 0 ? ` · 公交${e.bus_count}` : "");
       else desc = `替换为${e.trips}趟 × ¥${e.fare}`;
       const div = document.createElement("div");
@@ -1233,6 +1416,7 @@
       initial_month_spend: parseFloat($("initialMonthSpend").value || "0"),
       recurring_rules: state.recurringRules,
       one_off_events: state.oneOffEvents,
+      trip_method_overrides: state.tripMethodOverrides,
       locked_tier_id: $("lockedTierId").value || "",
       policy: {
         monthly_threshold: parseFloat($("polThreshold").value || "90"),
@@ -1296,6 +1480,9 @@
 
     state.recurringRules = Array.isArray(cfg.recurring_rules) ? cfg.recurring_rules : [];
     state.oneOffEvents = Array.isArray(cfg.one_off_events) ? cfg.one_off_events : [];
+    state.tripMethodOverrides = (cfg.trip_method_overrides && typeof cfg.trip_method_overrides === "object")
+      ? JSON.parse(JSON.stringify(cfg.trip_method_overrides))
+      : {};
     renderExtraLists();
 
     $("lockedTierId").value = cfg.locked_tier_id || "";
@@ -1315,6 +1502,7 @@
     const t0 = performance.now();
     try {
       const cfg = collectConfig();
+      if (state.adoptedPlan) cfg.adopted_plan = state.adoptedPlan;
       const res = await api("/calculate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1329,7 +1517,10 @@
         state.activeStrategyId = res.default_strategy_id || res.strategies[0].id;
       }
       const ms = Math.round(performance.now() - t0);
-      $("calcTimeTag").textContent = `${res.start_date} ~ ${res.end_date} · 耗时 ${ms}ms`;
+      const histPrefix = (res.history_start_date && res.history_start_date < res.start_date)
+        ? `含历史 ${res.history_start_date} · 测算 `
+        : "";
+      $("calcTimeTag").textContent = `${histPrefix}${res.start_date} ~ ${res.end_date} · 耗时 ${ms}ms`;
       renderStrategies();
       renderActiveStrategy();
     } catch (e) {
@@ -1477,12 +1668,21 @@
       mbody.appendChild(tr);
     });
 
-    // Calendar months
-    const months = (s.monthly_summary || []).map((x) => x.month);
+    // Calendar months (including past replayed months)
+    const months = getCalendarMonths(s);
+    const todayMk = (state.today || "").slice(0, 7);
     if (!months.includes(state.activeMonth)) {
-      state.activeMonth = months[0] || "";
+      state.activeMonth = months.includes(todayMk) ? todayMk : (months[0] || "");
     }
     renderCalendar(s, months);
+  }
+
+  function getCalendarMonths(s) {
+    const out = [];
+    (s.calendar || []).forEach((c) => {
+      if (c.month && !out.includes(c.month)) out.push(c.month);
+    });
+    return out.length ? out : (s.monthly_summary || []).map((x) => x.month);
   }
 
   function renderCalendar(s, months) {
@@ -1543,7 +1743,7 @@
         continue;
       }
 
-      cell.className = `cal-cell mode-${cd.day_mode}` + (ds === state.today ? " is-today" : "");
+      cell.className = `cal-cell mode-${cd.day_mode}` + (cd.is_past ? " is-past" : "") + (ds === state.today ? " is-today" : "");
 
       let htagHtml = "";
       if (cd.holiday_tag === "休") htagHtml = `<span class="c-htag off">${cd.holiday_name ? cd.holiday_name.slice(0,2) : "休"}</span>`;
@@ -1568,9 +1768,10 @@
 
       const spend = cd.cash_cost + cd.pass_purchase_cost;
       const spendTxt = spend > 0 ? `<span class="c-cost">${fmtY(spend)}</span>` : "";
+      const starHtml = cd.has_override_diff ? `<span class="c-star" title="含手动覆盖（与自动计算不同）">*</span>` : "";
 
       cell.innerHTML = `
-        <div class="c-top"><span class="c-day">${dayNum}</span>${htagHtml}</div>
+        <div class="c-top"><span class="c-day">${dayNum}${starHtml}</span>${htagHtml}</div>
         <div class="c-flags">${flags.join("")}</div>
         <div class="c-bot"><span>${rideTxt}</span>${spendTxt}</div>
       `;
@@ -1579,10 +1780,193 @@
     }
   }
 
-  // --- Day detail & quick injection modal ---
-  function openDayModal(cd) {
+  // --- Day detail & sequential leg builder modal ---
+  function matchRecurringRuleOnDate(r, ds, fallbackAnchorStr) {
+    if (!r || r.enabled === false) return false;
+    if (r.start_date && ds < r.start_date) return false;
+    if (r.end_date && ds > r.end_date) return false;
+    if (Array.isArray(r.excluded_dates) && r.excluded_dates.includes(ds)) return false;
+    const d = new Date(ds + "T00:00:00");
+    if (Number.isNaN(d.getTime())) return false;
+    if ((r.kind || "weekdays") === "weekdays") {
+      const wd = (d.getDay() + 6) % 7;
+      return (r.weekdays || []).map(Number).includes(wd);
+    }
+    const rInt = Math.max(1, Number(r.interval_days || 7) | 0);
+    const ancStr = r.anchor_date || r.start_date || fallbackAnchorStr || ds;
+    const anc = new Date(ancStr + "T00:00:00");
+    const delta = Math.round((d - anc) / 86400000);
+    return delta >= 0 && delta % rInt === 0;
+  }
+
+  function renderModalDayRules(ds) {
+    const wrap = $("dayModalRulesWrap");
+    const list = $("dayModalRulesList");
+    list.innerHTML = "";
+    const items = [];
+    (state.oneOffEvents || []).forEach((ev) => {
+      if (ev && ev.date === ds) {
+        items.push({
+          uid: ev.id,
+          isRecurring: false,
+          title: ev.action === "skip_commute" ? "请假/不出门" : (ev.summary || ev.label || "临时行程"),
+          desc: ev.action === "skip_commute" ? "取消当天常规通勤" : `${ev.date} 仅当天生效`,
+        });
+      }
+    });
+    (state.recurringRules || []).forEach((r) => {
+      if (matchRecurringRuleOnDate(r, ds, $("startDate").value || state.today)) {
+        const rangeTxt = (r.start_date ? (r.start_date + "起") : "") + (r.end_date ? (" 至 " + r.end_date) : " 持续有效");
+        items.push({
+          uid: r.id,
+          isRecurring: true,
+          title: r.summary || r.name || "循环行程",
+          desc: `${r.desc || "周期重复"} · ${rangeTxt}${r.follow_holidays ? " · 节假日跳过" : ""}`,
+        });
+      }
+    });
+    if (!items.length) {
+      wrap.style.display = "none";
+      return;
+    }
+    wrap.style.display = "block";
+    items.forEach((it) => {
+      const div = document.createElement("div");
+      div.className = "mini-item";
+      div.innerHTML = `
+        <div>
+          <div><span class="badge ${it.isRecurring ? "pass" : "ok"}" style="margin-right:6px;">${it.isRecurring ? "循环" : "单次"}</span><strong>${it.title}</strong></div>
+          <div class="meta">${it.desc}</div>
+        </div>
+        <button class="btn danger" type="button" style="height:26px;padding:0 8px;">删</button>
+      `;
+      div.querySelector("button").addEventListener("click", () => {
+        if (!it.isRecurring) {
+          state.oneOffEvents = state.oneOffEvents.filter((x) => x.id !== it.uid);
+          renderExtraLists();
+          closeDayModal();
+          toast("已删除当天临时记录，正在重算…");
+          calculate();
+          return;
+        }
+        const delAll = confirm(`「${it.title}」属于循环行程：\n点击【确定】仅删除这一天（${ds}）；\n点击【取消】将提示是否删除整个循环序列。`);
+        if (delAll) {
+          state.recurringRules = state.recurringRules.map((r) => {
+            if (r.id !== it.uid) return r;
+            const ex = Array.isArray(r.excluded_dates) ? r.excluded_dates.slice() : [];
+            if (!ex.includes(ds)) ex.push(ds);
+            return { ...r, excluded_dates: ex };
+          });
+          renderExtraLists();
+          closeDayModal();
+          toast(`已仅排除 ${ds}，正在重算…`);
+          calculate();
+        } else if (confirm("是否删除整条循环序列（所有日期都将移除）？")) {
+          state.recurringRules = state.recurringRules.filter((r) => r.id !== it.uid);
+          renderExtraLists();
+          closeDayModal();
+          toast("已删除整个循环序列，正在重算…");
+          calculate();
+        }
+      });
+      list.appendChild(div);
+    });
+  }
+
+  function renderModalChain() {
+    const wrap = $("modalChainWrap");
+    const repEd = $("modalRepeatEditor");
+    const subBtn = $("btnModalSubmitChain");
+    if (!state.modalChain.length) {
+      wrap.style.display = "none";
+      repEd.style.display = "none";
+      subBtn.style.display = "none";
+      return;
+    }
+    wrap.style.display = "block";
+    repEd.style.display = "block";
+    subBtn.style.display = "block";
+    subBtn.textContent = state.mRepeatMode === "once"
+      ? `确认注入当天 ${state.modalChain.length} 段行程并重算`
+      : `确认注入循环行程（${state.modalChain.length}段）并重算`;
+
+    wrap.innerHTML = "";
+    state.modalChain.forEach((leg, i) => {
+      const div = document.createElement("div");
+      div.className = "chain-item";
+      const tag = leg.routeTag ? `<span class="muted">（${leg.routeTag}）</span>` : "";
+      const trBadge = leg.transfer_from_prev ? `<span class="badge ok" style="margin-left:6px;">享换乘</span>` : "";
+      div.innerHTML = `
+        <div><strong>${i + 1}. ${leg.kind === "metro" ? "🚇 地铁" : "🚌 公交"} ¥${leg.fare}</strong>${tag}${trBadge}</div>
+        <button type="button" class="close-x" style="font-size:18px;" title="移除">&times;</button>
+      `;
+      div.querySelector("button").addEventListener("click", () => {
+        state.modalChain.splice(i, 1);
+        renderModalChain();
+      });
+      wrap.appendChild(div);
+    });
+  }
+
+  function setModalAddKind(k) {
+    state.modalAddKind = state.modalAddKind === k ? "" : k;
+    $("legMetroEditor").style.display = state.modalAddKind === "metro" ? "block" : "none";
+    $("legBusEditor").style.display = state.modalAddKind === "bus" ? "block" : "none";
+    $("btnPickAddMetro").className = "btn" + (state.modalAddKind === "metro" ? " primary" : "");
+    $("btnPickAddBus").className = "btn" + (state.modalAddKind === "bus" ? " primary" : "");
+    const hasPrev = state.modalChain.length > 0;
+    $("mLegMetroTransfer").checked = hasPrev;
+    $("mLegBusTransfer").checked = hasPrev;
+  }
+
+  async function setTripMethodOverride(ds, tripIdx, modeVal) {
+    const key = String(tripIdx);
+    if (!state.tripMethodOverrides || typeof state.tripMethodOverrides !== "object") {
+      state.tripMethodOverrides = {};
+    }
+    if (modeVal === "auto") {
+      if (state.tripMethodOverrides[ds]) {
+        delete state.tripMethodOverrides[ds][key];
+        if (!Object.keys(state.tripMethodOverrides[ds]).length) {
+          delete state.tripMethodOverrides[ds];
+        }
+      }
+    } else {
+      if (!state.tripMethodOverrides[ds] || typeof state.tripMethodOverrides[ds] !== "object") {
+        state.tripMethodOverrides[ds] = {};
+      }
+      state.tripMethodOverrides[ds][key] = modeVal;
+    }
+    updateSummaryTags();
+    await calculate();
+    const s = getActiveStrategy();
+    const updatedCd = s && Array.isArray(s.calendar) ? s.calendar.find((x) => x.date === ds) : null;
+    if (updatedCd && $("dayModalBg").classList.contains("open") && state.modalDate === ds) {
+      openDayModal(updatedCd, true);
+      const tr = (updatedCd.trips || []).find((x, idx) => (x.trip_idx != null ? x.trip_idx : idx) === tripIdx);
+      if (tr && tr.override_unmet) {
+        toast("当天无可用次卡余次，当前仍按交通卡计（可切回自动或检查持卡）");
+        return;
+      }
+    }
+    if (modeVal === "auto") toast("已恢复该趟行程为自动计算并重算");
+    else toast(`已覆盖为「${modeVal === "pass" ? "用次卡" : "刷交通卡"}」并重算后续进度`);
+  }
+
+  function openDayModal(cd, preserveDraft) {
+    const keepDraft = !!preserveDraft && state.modalDate === cd.date;
     state.modalDate = cd.date;
-    $("dayModalTitle").textContent = `${cd.date}（周${WD_NAMES[cd.weekday]}）`;
+    state.modalDay = cd;
+    if (!keepDraft) {
+      state.modalChain = [];
+      state.modalAddKind = "";
+      state.mRepeatMode = "once";
+      state.mRepWeekdays = { [cd.weekday]: true };
+    }
+
+    const canEditMethod = true;
+    const dayTag = cd.is_past ? " · 历史" : (cd.date === state.today ? " · 今天" : "");
+    $("dayModalTitle").textContent = `${cd.date}（周${WD_NAMES[cd.weekday]}）${dayTag}`;
     const parts = [];
     if (cd.holiday_name) parts.push(`${cd.holiday_name}(${cd.holiday_tag || ""})`);
     if (cd.active_pass_name) parts.push(`持卡：${cd.active_pass_name}（日终剩 ${cd.pass_remaining_after} 次）`);
@@ -1594,28 +1978,84 @@
     if (!cd.trips || !cd.trips.length) {
       list.innerHTML = `<div class="muted" style="padding:8px 0;">当天无规划地铁行程。</div>`;
     } else {
+      if (canEditMethod) {
+        const tip = document.createElement("div");
+        tip.className = "past-edit-tip";
+        tip.textContent = "每趟地铁默认自动计算刷卡方式；可随时手动覆盖为「次卡」或「交通卡」，与自动计算不同时日历日期旁将标注 *。";
+        list.appendChild(tip);
+      }
       cd.trips.forEach((tr, i) => {
+        const tIdx = tr.trip_idx != null ? tr.trip_idx : i;
         const isPass = tr.method === "pass";
+        const ov = tr.method_override || "";
         const busCnt = (tr.bus_before || 0) + (tr.bus_after || 0);
-        const busTxt = busCnt > 0 ? ` + 公交${busCnt}段(¥${tr.bus_cash.toFixed(1)})` : "";
+        const busRaw = tr.bus_raw != null ? tr.bus_raw : busCnt * (tr.bus_fare || 0);
+        const busTxt = busCnt > 0 ? ` + 公交${busCnt}段(原¥${Number(busRaw).toFixed(1)}/实付¥${tr.bus_cash.toFixed(1)})` : "";
+        const manualBadge = ov ? `<span class="badge mixed" style="margin-right:4px;">手动</span>` : "";
         const div = document.createElement("div");
-        div.className = "trip-row";
-        div.innerHTML = `
-          <div>
-            <div><strong>#${i + 1} ${tr.label || "地铁"}</strong> · 原价 ¥${tr.fare}${busTxt}</div>
-            <div class="muted">当月卡累计至 ¥${tr.m_after.toFixed(1)}${tr.transfer_saved > 0 ? ` · 换乘省¥${tr.transfer_saved}` : ""}${tr.month_disc_saved > 0 ? ` · 9折省¥${tr.month_disc_saved}` : ""}</div>
-          </div>
-          <div style="text-align:right;">
-            <span class="badge ${isPass ? 'pass' : ''}">${isPass ? "用次卡" : "刷交通卡"}</span>
-            <div style="font-weight:700;margin-top:2px;">现金 ¥${tr.cash.toFixed(1)}</div>
+        div.className = "trip-row" + (ov ? " is-overridden" : "");
+        let html = `
+          <div class="trip-main">
+            <div>
+              <div><strong>#${i + 1} ${tr.label || "地铁"}</strong> · 原价 ¥${tr.fare}${busTxt}</div>
+              <div class="muted">当月卡累计至 ¥${tr.m_after.toFixed(1)}${tr.transfer_saved > 0 ? ` · 换乘省¥${tr.transfer_saved}` : ""}${tr.month_disc_saved > 0 ? ` · 9折省¥${tr.month_disc_saved}` : ""}</div>
+            </div>
+            <div style="text-align:right;flex-shrink:0;">
+              <div>${manualBadge}<span class="badge ${isPass ? 'pass' : ''}">${isPass ? "用次卡" : "刷交通卡"}</span></div>
+              <div style="font-weight:700;margin-top:2px;">现金 ¥${tr.cash.toFixed(1)}</div>
+            </div>
           </div>
         `;
+        if (tr.override_unmet) {
+          html += `<div class="trip-unmet-warn">⚠ 当天无可用次卡余次，已自动按交通卡计（可切回「自动」或调整之前行程）</div>`;
+        }
+        if (canEditMethod) {
+          html += `
+            <div class="trip-method-bar">
+              <span class="trip-method-lbl">实际刷卡方式</span>
+              <div class="method-seg">
+                <button type="button" data-ov="auto" class="${!ov ? 'on' : ''}">自动</button>
+                <button type="button" data-ov="pass" class="${ov === 'pass' ? 'on-pass' : ''}">次卡</button>
+                <button type="button" data-ov="card" class="${ov === 'card' ? 'on-card' : ''}">交通卡</button>
+              </div>
+            </div>
+          `;
+        }
+        div.innerHTML = html;
+        if (canEditMethod) {
+          div.querySelectorAll(".method-seg button").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              const target = btn.dataset.ov;
+              if ((target === "auto" && !ov) || target === ov) return;
+              setTripMethodOverride(cd.date, tIdx, target);
+            });
+          });
+        }
         list.appendChild(div);
       });
     }
 
-    $("mAddFare").value = $("baseFare").value || 5;
-    $("mAddLabel").value = "";
+    renderModalDayRules(cd.date);
+    if (!keepDraft) {
+      setModalAddKind("");
+      $("mLegFare").value = $("baseFare").value || 5;
+      $("mLegOrigin").value = "";
+      $("mLegDest").value = "";
+      $("mLegRouteInfo").textContent = "";
+      $("mLegBusFare").value = $("busFare").value || 2;
+      $("mRepeatUntil").value = "";
+      $("mRepFollowHolidays").checked = false;
+      $("mRepInterval").value = "7";
+      $("mRepIntervalLabel").textContent = `每隔多少天重复一次（从 ${cd.date} 起）`;
+      document.querySelectorAll("#mRepeatModeSeg button").forEach((b) => b.classList.toggle("on", b.dataset.v === "once"));
+      $("mRepWeekdayChips").style.display = "none";
+      $("mRepIntervalBox").style.display = "none";
+      $("mRepExtraBox").style.display = "none";
+      document.querySelectorAll("#mRepWeekdayChips .chip").forEach((c) => {
+        c.classList.toggle("on", !!state.mRepWeekdays[Number(c.dataset.w)]);
+      });
+      renderModalChain();
+    }
     $("dayModalBg").classList.add("open");
   }
 
@@ -1646,6 +2086,7 @@
     if (!pid) {
       state.currentProfileId = "";
       state.currentProfileName = "";
+      state.adoptedPlan = null;
       $("projectionBanner").classList.remove("show");
       return;
     }
@@ -1656,17 +2097,11 @@
     }
     state.currentProfileId = res.profile.id;
     state.currentProfileName = res.profile.name;
+    state.adoptedPlan = res.profile.adopted_plan || null;
     applyConfig(res.profile.config);
-    const proj = res.projection;
-    if (proj && proj.has_adopted_plan && proj.message) {
-      state.pendingProjection = proj;
-      $("projectionText").textContent = proj.message;
-      $("projectionBanner").classList.add("show");
-    } else {
-      state.pendingProjection = null;
-      $("projectionBanner").classList.remove("show");
-    }
-    toast(`已载入档案：${res.profile.name}`);
+    const hasPast = !!(res.profile.config && res.profile.config.start_date && res.profile.config.start_date < state.today);
+    $("projectionBanner").classList.remove("show");
+    toast(hasPast ? `已载入档案「${res.profile.name}」（保留历史记录并按今日起推算一年）` : `已载入档案：${res.profile.name}`);
     if (autoCalc) await calculate();
   }
 
@@ -1870,14 +2305,14 @@
   $("btnPrevMonth").addEventListener("click", () => {
     const s = getActiveStrategy();
     if (!s) return;
-    const months = s.monthly_summary.map((x) => x.month);
+    const months = getCalendarMonths(s);
     const i = months.indexOf(state.activeMonth);
     if (i > 0) { state.activeMonth = months[i - 1]; renderCalendar(s, months); }
   });
   $("btnNextMonth").addEventListener("click", () => {
     const s = getActiveStrategy();
     if (!s) return;
-    const months = s.monthly_summary.map((x) => x.month);
+    const months = getCalendarMonths(s);
     const i = months.indexOf(state.activeMonth);
     if (i >= 0 && i < months.length - 1) { state.activeMonth = months[i + 1]; renderCalendar(s, months); }
   });
@@ -1885,6 +2320,142 @@
   // Modal actions
   $("dayModalClose").addEventListener("click", closeDayModal);
   $("dayModalBg").addEventListener("click", (e) => { if (e.target === $("dayModalBg")) closeDayModal(); });
+  $("btnPickAddMetro").addEventListener("click", () => setModalAddKind("metro"));
+  $("btnPickAddBus").addEventListener("click", () => setModalAddKind("bus"));
+  document.querySelectorAll("#mLegMetroModeSeg button").forEach((b) => {
+    b.addEventListener("click", () => {
+      state.mLegMetroMode = b.dataset.v;
+      document.querySelectorAll("#mLegMetroModeSeg button").forEach((x) => x.classList.toggle("on", x === b));
+      $("mLegFareBox").style.display = state.mLegMetroMode === "fare" ? "block" : "none";
+      $("mLegStationBox").style.display = state.mLegMetroMode === "station" ? "block" : "none";
+    });
+  });
+  document.querySelectorAll("#mLegFareChips .chip").forEach((c) => {
+    c.addEventListener("click", () => {
+      $("mLegFare").value = c.dataset.f;
+      $("mLegRouteInfo").textContent = "";
+    });
+  });
+  async function tryMLegFare() {
+    const o = $("mLegOrigin").value.trim();
+    const d = $("mLegDest").value.trim();
+    if (!o || !d) return;
+    const r = await api(`/fare?origin=${encodeURIComponent(o)}&dest=${encodeURIComponent(d)}`);
+    if (r.ok) {
+      $("mLegFare").value = r.fare;
+      $("mLegRouteInfo").textContent = `${o} → ${d}（${r.distance_km}km）· 估算 ¥${r.fare}`;
+    }
+  }
+  setupAutocomplete($("mLegOrigin"), $("mLegOriginAc"), tryMLegFare);
+  setupAutocomplete($("mLegDest"), $("mLegDestAc"), tryMLegFare);
+  $("btnTransferHintMetro").addEventListener("click", () => {
+    const box = $("transferHintMetroBox");
+    box.style.display = box.style.display === "none" ? "block" : "none";
+  });
+  $("btnTransferHintBus").addEventListener("click", () => {
+    const box = $("transferHintBusBox");
+    box.style.display = box.style.display === "none" ? "block" : "none";
+  });
+  function addLegToChain(kind) {
+    const fare = Math.max(0, parseFloat(kind === "metro" ? $("mLegFare").value : $("mLegBusFare").value) || 0);
+    if (fare <= 0) { toast("请输入大于0的票价"); return; }
+    const o = $("mLegOrigin").value.trim();
+    const d = $("mLegDest").value.trim();
+    const routeTag = (kind === "metro" && state.mLegMetroMode === "station" && o && d) ? `${o}→${d}` : "";
+    const transfer_from_prev = kind === "metro" ? $("mLegMetroTransfer").checked : $("mLegBusTransfer").checked;
+    state.modalChain.push({
+      id: "l_" + Date.now() + "_" + state.modalChain.length,
+      kind,
+      fare,
+      transfer_from_prev,
+      routeTag,
+      label: routeTag || "临时行程",
+    });
+    setModalAddKind("");
+    renderModalChain();
+  }
+  $("btnConfirmAddMetro").addEventListener("click", () => addLegToChain("metro"));
+  $("btnConfirmAddBus").addEventListener("click", () => addLegToChain("bus"));
+  document.querySelectorAll("#mRepeatModeSeg button").forEach((b) => {
+    b.addEventListener("click", () => {
+      state.mRepeatMode = b.dataset.v;
+      document.querySelectorAll("#mRepeatModeSeg button").forEach((x) => x.classList.toggle("on", x === b));
+      $("mRepWeekdayChips").style.display = state.mRepeatMode === "weekdays" ? "flex" : "none";
+      $("mRepIntervalBox").style.display = state.mRepeatMode === "every_n_days" ? "block" : "none";
+      $("mRepExtraBox").style.display = state.mRepeatMode !== "once" ? "block" : "none";
+      renderModalChain();
+    });
+  });
+  document.querySelectorAll("#mRepWeekdayChips .chip").forEach((c) => {
+    c.addEventListener("click", () => {
+      const w = Number(c.dataset.w);
+      state.mRepWeekdays[w] = !state.mRepWeekdays[w];
+      c.classList.toggle("on", !!state.mRepWeekdays[w]);
+    });
+  });
+  $("btnClearMRepeatUntil").addEventListener("click", () => { $("mRepeatUntil").value = ""; });
+  $("btnModalSubmitChain").addEventListener("click", () => {
+    if (!state.modalDate || !state.modalChain.length) return;
+    const ds = state.modalDate;
+    const summary = state.modalChain
+      .map((l) => `${l.kind === "metro" ? "铁" : "公"}¥${l.fare}${l.transfer_from_prev ? "(换)" : ""}`)
+      .join(" → ");
+    const cleanLegs = state.modalChain.map((l) => ({
+      kind: l.kind,
+      fare: l.fare,
+      transfer_from_prev: l.transfer_from_prev,
+      label: l.label,
+    }));
+    const mode = state.mRepeatMode || "once";
+    if (mode === "once") {
+      state.oneOffEvents.push({
+        id: "e_" + Date.now(),
+        date: ds,
+        action: "add_chain",
+        label: "临时行程",
+        summary,
+        legs: cleanLegs,
+      });
+      renderExtraLists();
+      closeDayModal();
+      toast(`已为 ${ds} 注入 ${cleanLegs.length} 段行程，正在重算…`);
+      calculate();
+      return;
+    }
+    let desc = "";
+    let weekdays = [];
+    let intervalDays = 7;
+    if (mode === "weekdays") {
+      weekdays = Object.keys(state.mRepWeekdays).filter((k) => state.mRepWeekdays[k]).map(Number).sort((a, b) => a - b);
+      if (!weekdays.length) { toast("请至少选择一个星期"); return; }
+      desc = "每周" + weekdays.map((w) => WD_NAMES[w]).join("/");
+    } else {
+      intervalDays = Math.max(1, Number($("mRepInterval").value || 7) | 0);
+      desc = `每${intervalDays}天`;
+    }
+    const endDate = ($("mRepeatUntil").value || "").trim();
+    if (endDate && endDate < ds) { toast("截止日期不能早于当天"); return; }
+    state.recurringRules.push({
+      id: "rc_" + Date.now(),
+      name: "循环行程",
+      desc,
+      summary,
+      kind: mode,
+      weekdays,
+      interval_days: intervalDays,
+      start_date: ds,
+      anchor_date: ds,
+      end_date: endDate,
+      follow_holidays: $("mRepFollowHolidays").checked,
+      excluded_dates: [],
+      legs: cleanLegs,
+    });
+    renderExtraLists();
+    closeDayModal();
+    toast(`已注入循环行程（${desc}），正在重算…`);
+    calculate();
+  });
+
   $("btnDaySkip").addEventListener("click", () => {
     state.oneOffEvents.push({
       id: "e_" + Date.now(),
@@ -1897,32 +2468,43 @@
     toast(`已标记 ${state.modalDate} 请假，正在重算…`);
     calculate();
   });
-  $("btnDayAddTrip").addEventListener("click", () => {
-    state.oneOffEvents.push({
-      id: "e_" + Date.now(),
-      date: state.modalDate,
-      action: "add_trips",
-      label: $("mAddLabel").value.trim() || "临时加趟",
-      trips: Number($("mAddTrips").value || 2),
-      fare: parseFloat($("mAddFare").value || "5"),
-      bus_count: Number($("mAddBus").value || 0),
-    });
-    renderExtraLists();
-    closeDayModal();
-    toast(`已为 ${state.modalDate} 注入临时行程，正在重算…`);
-    calculate();
-  });
   $("btnDayClearEv").addEventListener("click", () => {
-    const before = state.oneOffEvents.length;
-    state.oneOffEvents = state.oneOffEvents.filter((e) => e.date !== state.modalDate);
+    const ds = state.modalDate;
+    const hadOv = !!(state.tripMethodOverrides && state.tripMethodOverrides[ds] && Object.keys(state.tripMethodOverrides[ds]).length);
+    const matchedRecIds = (state.recurringRules || [])
+      .filter((r) => matchRecurringRuleOnDate(r, ds, $("startDate").value || state.today))
+      .map((r) => r.id);
+    if (!matchedRecIds.length) {
+      const before = state.oneOffEvents.length;
+      state.oneOffEvents = state.oneOffEvents.filter((e) => e.date !== ds);
+      if (hadOv) delete state.tripMethodOverrides[ds];
+      renderExtraLists();
+      closeDayModal();
+      if (state.oneOffEvents.length !== before || hadOv) {
+        toast(`已清除 ${ds} 的自定义设置`);
+        calculate();
+      } else {
+        toast("当天没有自定义事件");
+      }
+      return;
+    }
+    const onlyToday = confirm(`当天涉及循环行程：\n点击【确定】仅清除当天（${ds}）的加趟/请假与刷卡覆盖；\n点击【取消】将询问是否连同循环序列一起删除。`);
+    state.oneOffEvents = state.oneOffEvents.filter((e) => e.date !== ds);
+    if (hadOv) delete state.tripMethodOverrides[ds];
+    if (onlyToday) {
+      state.recurringRules = state.recurringRules.map((r) => {
+        if (!matchedRecIds.includes(r.id)) return r;
+        const ex = Array.isArray(r.excluded_dates) ? r.excluded_dates.slice() : [];
+        if (!ex.includes(ds)) ex.push(ds);
+        return { ...r, excluded_dates: ex };
+      });
+    } else if (confirm("是否连同当天涉及的循环序列一起删除？")) {
+      state.recurringRules = state.recurringRules.filter((r) => !matchedRecIds.includes(r.id));
+    }
     renderExtraLists();
     closeDayModal();
-    if (state.oneOffEvents.length !== before) {
-      toast(`已清除 ${state.modalDate} 的自定义事件`);
-      calculate();
-    } else {
-      toast("当天没有自定义事件");
-    }
+    toast(`已清理 ${ds}，正在重算…`);
+    calculate();
   });
 
   // Profile actions

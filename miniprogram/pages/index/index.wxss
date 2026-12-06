@@ -293,12 +293,14 @@
 .cal-inner.today { border-color: #2563eb; border-width: 3rpx; }
 .c-top { display: flex; justify-content: space-between; align-items: center; line-height: 1.1; }
 .c-num { font-size: 22rpx; font-weight: 700; }
+.c-star { color: #d97706; font-weight: 900; margin-left: 2rpx; }
 .c-tag-off { font-size: 16rpx; background: #fef2f2; color: #dc2626; padding: 1rpx 4rpx; border-radius: 5rpx; font-weight: 700; }
 .c-tag-work { font-size: 16rpx; background: #fffbeb; color: #d97706; padding: 1rpx 4rpx; border-radius: 5rpx; font-weight: 700; }
 .c-flags { display: flex; align-items: center; gap: 3rpx; min-height: 24rpx; overflow: hidden; }
 .c-flag-act { font-size: 16rpx; line-height: 1.2; background: #059669; color: #fff; padding: 1rpx 5rpx; border-radius: 5rpx; font-weight: 700; white-space: nowrap; }
 .c-flag-exp { font-size: 16rpx; line-height: 1.2; background: #dc2626; color: #fff; padding: 1rpx 5rpx; border-radius: 5rpx; font-weight: 700; white-space: nowrap; }
 .c-flag-exh { font-size: 16rpx; line-height: 1.2; background: #d97706; color: #fff; padding: 1rpx 5rpx; border-radius: 5rpx; font-weight: 700; white-space: nowrap; }
+.c-flag-ov { font-size: 16rpx; line-height: 1.2; background: #6366f1; color: #fff; padding: 1rpx 5rpx; border-radius: 5rpx; font-weight: 700; white-space: nowrap; }
 .c-bot { font-size: 18rpx; line-height: 1.2; color: #475569; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .c-cost { font-weight: 700; color: #0f172a; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
@@ -325,10 +327,39 @@
   background: #ffffff; border-radius: 28rpx 28rpx 0 0;
   padding: 26rpx 24rpx 48rpx;
 }
+.past-edit-tip {
+  background: #eff6ff; color: #334155; border-radius: 12rpx;
+  padding: 12rpx 14rpx; margin-bottom: 12rpx; font-size: 21rpx; line-height: 1.45;
+}
 .trip-card {
   background: #f8fafc; border: 2rpx solid #e2e8f0; border-radius: 14rpx;
   padding: 14rpx; margin-bottom: 10rpx;
+  display: flex; flex-direction: column; gap: 10rpx;
+}
+.trip-card.is-overridden {
+  border-color: #818cf8;
+}
+.trip-main {
   display: flex; justify-content: space-between; align-items: center;
+}
+.trip-method-bar {
+  display: flex; align-items: center; justify-content: space-between;
+  padding-top: 10rpx; border-top: 2rpx dashed #e2e8f0;
+}
+.trip-method-lbl { font-size: 21rpx; color: #64748b; }
+.method-seg {
+  display: flex; background: #ffffff; border: 2rpx solid #e2e8f0;
+  border-radius: 12rpx; padding: 3rpx; gap: 4rpx;
+}
+.method-btn {
+  padding: 6rpx 16rpx; border-radius: 9rpx; font-size: 21rpx; color: #64748b; font-weight: 600;
+}
+.method-btn.on { background: #2563eb; color: #ffffff; }
+.method-btn.on-pass { background: #7c3aed; color: #ffffff; }
+.method-btn.on-card { background: #0284c7; color: #ffffff; }
+.trip-unmet-warn {
+  background: #fffbeb; color: #b45309; border-radius: 10rpx;
+  padding: 8rpx 12rpx; font-size: 20rpx; line-height: 1.45;
 }
 
 /* Pasture cosmetics & compliant contact buttons */

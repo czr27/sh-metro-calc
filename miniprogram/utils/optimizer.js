@@ -316,7 +316,7 @@ function makeCommuteBusLegs(tripIdx, cfg) {
   return [k - 1, 1, bf, coupled, coupled];
 }
 
-function buildTimeline(cfg, startDate, horizonDays) {
+function buildTimeline(cfg, startDate, horizonDays, overrideCutoffDate) {
   const baseFare = Math.max(0, Number(cfg.base_fare != null ? cfg.base_fare : 6));
   const commuteMode = cfg.commute_mode || 'legal_workday';
   const commuteTrips = Math.max(0, cfg.commute_trips_per_day != null ? (cfg.commute_trips_per_day | 0) : 2);
@@ -334,6 +334,9 @@ function buildTimeline(cfg, startDate, horizonDays) {
       oneOffByDate[ev.date].push(ev);
     }
   });
+  const overridesByDate = (cfg.trip_method_overrides && typeof cfg.trip_method_overrides === 'object')
+    ? cfg.trip_method_overrides
+    : null;
 
   const days = [];
   for (let idx = 0; idx < horizonDays; idx++) {
@@ -406,33 +409,47 @@ function buildTimeline(cfg, startDate, horizonDays) {
       }
 
       recurringRules.forEach((r) => {
+        if (r.start_date && ds < r.start_date) return;
+        if (r.end_date && ds > r.end_date) return;
+        if (Array.isArray(r.excluded_dates) && r.excluded_dates.indexOf(ds) >= 0) return;
         if (r.follow_holidays && hinfo.is_holiday) return;
         let matched = false;
         if ((r.kind || 'weekdays') === 'weekdays') {
           matched = (r.weekdays || []).map(Number).indexOf(wd) >= 0;
         } else {
           const rInt = Math.max(1, Number(r.interval_days || 7));
-          const rAnc = parseDate(r.anchor_date) || startDate;
+          const rAnc = parseDate(r.anchor_date || r.start_date) || startDate;
           const delta = diffDays(d, rAnc);
           matched = delta >= 0 && delta % rInt === 0;
         }
         if (matched) {
-          const rcnt = Math.max(0, Number(r.trips || 2));
-          const rf = Math.max(0, Number(r.fare != null ? r.fare : baseFare));
-          const rbf = Math.max(0, Number(r.bus_fare != null ? r.bus_fare : (cfg.bus_fare != null ? cfg.bus_fare : 2)));
-          const bc = Math.max(0, Number(r.bus_count || 0));
-          const rCoupled = r.bus_transfer_coupled !== undefined ? !!r.bus_transfer_coupled : (cfg.bus_transfer_coupled !== false);
-          const rname = r.name || '周期出行';
+          const rname = r.name || '周期行程';
           notes.push(rname);
-          for (let k = 0; k < rcnt; k++) {
-            const bb = bc >= 1 && k % 2 === 0 ? 1 : (bc >= 2 ? bc - 1 : 0);
-            const ba = bc >= 1 && k % 2 === 0 ? bc - 1 : (bc >= 1 ? 1 : 0);
-            trips.push({
-              day_idx: idx, date: ds, month: mk, fare: rf,
-              bus_before: bb, bus_after: ba, bus_fare: rbf,
-              bus_before_transfer: rCoupled, bus_after_transfer: rCoupled,
-              source: 'recurring', label: rname
+          if (Array.isArray(r.legs) && r.legs.length) {
+            const compiled = compileChainLegs(r.legs, idx, ds, mk, rname, cfg.transfer_discount != null ? cfg.transfer_discount : 1);
+            compiled.trips.forEach((t) => {
+              t.source = 'recurring';
+              t.rule_id = r.id || '';
+              trips.push(t);
             });
+            extraStandaloneBusLegs += compiled.standaloneBusLegs;
+            extraStandaloneBusCost = round2(extraStandaloneBusCost + compiled.standaloneBusCost);
+          } else {
+            const rcnt = Math.max(0, Number(r.trips || 2));
+            const rf = Math.max(0, Number(r.fare != null ? r.fare : baseFare));
+            const rbf = Math.max(0, Number(r.bus_fare != null ? r.bus_fare : (cfg.bus_fare != null ? cfg.bus_fare : 2)));
+            const bc = Math.max(0, Number(r.bus_count || 0));
+            const rCoupled = r.bus_transfer_coupled !== undefined ? !!r.bus_transfer_coupled : (cfg.bus_transfer_coupled !== false);
+            for (let k = 0; k < rcnt; k++) {
+              const bb = bc >= 1 && k % 2 === 0 ? 1 : (bc >= 2 ? bc - 1 : 0);
+              const ba = bc >= 1 && k % 2 === 0 ? bc - 1 : (bc >= 1 ? 1 : 0);
+              trips.push({
+                day_idx: idx, date: ds, month: mk, fare: rf,
+                bus_before: bb, bus_after: ba, bus_fare: rbf,
+                bus_before_transfer: rCoupled, bus_after_transfer: rCoupled,
+                source: 'recurring', rule_id: r.id || '', label: rname
+              });
+            }
           }
         }
       });
@@ -452,7 +469,7 @@ function buildTimeline(cfg, startDate, horizonDays) {
             day_idx: idx, date: ds, month: mk, fare: ef,
             bus_before: bb, bus_after: ba, bus_fare: ebf,
             bus_before_transfer: eCoupled, bus_after_transfer: eCoupled,
-            source: 'one_off', label: lbl
+            source: 'one_off', rule_id: e.id || '', label: lbl
           });
         }
       });
@@ -463,10 +480,25 @@ function buildTimeline(cfg, startDate, horizonDays) {
         const lbl = e.label || '临时行程';
         notes.push(lbl);
         const compiled = compileChainLegs(legs, idx, ds, mk, lbl, cfg.transfer_discount != null ? cfg.transfer_discount : 1);
-        compiled.trips.forEach((t) => trips.push(t));
+        compiled.trips.forEach((t) => {
+          t.rule_id = e.id || '';
+          trips.push(t);
+        });
         extraStandaloneBusLegs += compiled.standaloneBusLegs;
         extraStandaloneBusCost = round2(extraStandaloneBusCost + compiled.standaloneBusCost);
       });
+    }
+
+    if (overridesByDate && (!overrideCutoffDate || ds <= overrideCutoffDate)) {
+      const dayOv = overridesByDate[ds];
+      if (dayOv && typeof dayOv === 'object') {
+        for (let ti = 0; ti < trips.length; ti++) {
+          const ov = dayOv[String(ti)];
+          if (ov === 'pass' || ov === 'card') {
+            trips[ti].method_override = ov;
+          }
+        }
+      }
     }
 
     let sbLegs = extraStandaloneBusLegs, sbCost = extraStandaloneBusCost;
@@ -488,7 +520,8 @@ function precomputeDayTrips(days, threshold, discount, transferDisc) {
   return days.map((day) => day.trips.map((tr) => {
     const c0 = tripCosts(tr, 0, threshold, discount, transferDisc);
     const c1 = tripCosts(tr, threshold, threshold, discount, transferDisc);
-    return [c0.card_total, c0.card_metro, c1.card_total, c1.card_metro, c0.pass_cash, c0.saving_if_pass];
+    const fcode = tr.method_override === 'pass' ? 1 : (tr.method_override === 'card' ? -1 : 0);
+    return [c0.card_total, c0.card_metro, c1.card_total, c1.card_metro, c0.pass_cash, c0.saving_if_pass, fcode];
   }));
 }
 
@@ -526,7 +559,12 @@ function candidateEndDays(days, a, maxEnd, ridesCap, allowMixing) {
   let cum = 0;
   let firstEx = -1;
   for (let di = a; di <= maxEnd; di++) {
-    cum += days[di].trips.length;
+    let elig = 0;
+    const arr = days[di].trips;
+    for (let j = 0; j < arr.length; j++) {
+      if (arr[j].method_override !== 'card') elig += 1;
+    }
+    cum += elig;
     if (cum >= ridesCap) { firstEx = di; break; }
   }
   if (firstEx >= 0 && firstEx < maxEnd) {
@@ -576,10 +614,14 @@ function simulateDetailedWindow(days, a, b, passSet, mIn, threshold, discount, t
         (tr.bus_after_legs || []).forEach((x) => { sum += Math.max(0, Number(x.fare) || 0); });
         busRaw = round2(sum);
       }
-      if (passSet.has(li)) {
+      const usePass = passSet.has(li);
+      const ov = tr.method_override || null;
+      const overrideUnmet = ov === 'pass' && !usePass;
+      if (usePass) {
         totalCash += tc.pass_cash;
         details.push({
-          day_idx: di, date: day.date, method: 'pass', fare: tr.fare,
+          day_idx: di, trip_idx: j, date: day.date, method: 'pass',
+          method_override: ov, override_unmet: false, fare: tr.fare,
           bus_before: tr.bus_before, bus_after: tr.bus_after, bus_fare: tr.bus_fare, bus_raw: busRaw,
           cash: tc.pass_cash, metro_cash: 0, bus_cash: tc.pass_bus,
           transfer_saved: tc.pass_transfer_saved, month_disc_saved: 0,
@@ -589,7 +631,8 @@ function simulateDetailedWindow(days, a, b, passSet, mIn, threshold, discount, t
         totalCash += tc.card_total;
         m = tc.card_m_next;
         details.push({
-          day_idx: di, date: day.date, method: 'card', fare: tr.fare,
+          day_idx: di, trip_idx: j, date: day.date, method: 'card',
+          method_override: ov, override_unmet: overrideUnmet, fare: tr.fare,
           bus_before: tr.bus_before, bus_after: tr.bus_after, bus_fare: tr.bus_fare, bus_raw: busRaw,
           cash: tc.card_total, metro_cash: tc.card_metro, bus_cash: tc.card_bus,
           transfer_saved: tc.card_transfer_saved, month_disc_saved: tc.card_month_disc_saved,
@@ -606,27 +649,41 @@ function getBestPassSet(dayMonths, preTrips, a, b, ridesCap, mIn, threshold, all
   let totalTr = 0;
   for (let di = a; di <= b; di++) totalTr += preTrips[di].length;
   if (!totalTr || ridesCap <= 0) return new Set();
-  if (!allowMixing) {
-    const s = new Set();
-    const u = Math.min(ridesCap, totalTr);
-    for (let i = 0; i < u; i++) s.add(i);
-    return s;
-  }
-  const scored = [];
+
+  const forcedPass = [];
+  const autoList = [];
   let li = 0;
   for (let di = a; di <= b; di++) {
     const arr = preTrips[di];
     for (let j = 0; j < arr.length; j++) {
-      if (arr[j][5] > 0) scored.push([arr[j][5], arr[j][1], li]);
+      const fcode = arr[j][6] || 0;
+      if (fcode === 1) forcedPass.push(li);
+      else if (fcode === 0) autoList.push([arr[j][5], arr[j][1], li]);
       li++;
     }
   }
+
+  const basePass = forcedPass.slice(0, ridesCap);
+  const remCap = Math.max(0, ridesCap - basePass.length);
+  if (!allowMixing) {
+    const s = new Set(basePass);
+    const u = Math.min(remCap, autoList.length);
+    for (let i = 0; i < u; i++) s.add(autoList[i][2]);
+    return s;
+  }
+
+  const scored = autoList.filter((x) => x[0] > 0);
   scored.sort((x, y) => (y[0] - x[0]) || (y[1] - x[1]) || (x[2] - y[2]));
-  const kMax = Math.min(ridesCap, scored.length);
-  const cands = [new Set(scored.slice(0, kMax).map((x) => x[2]))];
+  const kMax = Math.min(remCap, scored.length);
+  const makeSet = (cnt) => {
+    const s = new Set(basePass);
+    for (let i = 0; i < cnt; i++) s.add(scored[i][2]);
+    return s;
+  };
+  const cands = [makeSet(kMax)];
   if (kMax > 0 && kMax === scored.length) {
     [1, 2, 3].forEach((drop) => {
-      if (kMax - drop >= 0) cands.push(new Set(scored.slice(0, kMax - drop).map((x) => x[2])));
+      if (kMax - drop >= 0) cands.push(makeSet(kMax - drop));
     });
   }
   let bestC = 1e18, bestM = -1, bestSet = cands[0];
@@ -654,7 +711,12 @@ function extendFinalPassActions(daysFull, horizonN, validDays, actions) {
   let cum = 0;
   let newB = extMax;
   for (let di = a; di <= extMax; di++) {
-    cum += daysFull[di].trips.length;
+    let elig = 0;
+    const arr = daysFull[di].trips;
+    for (let j = 0; j < arr.length; j++) {
+      if (arr[j].method_override !== 'card') elig += 1;
+    }
+    cum += elig;
     if (ridesCap > 0 && cum >= ridesCap) { newB = di; break; }
   }
   if (newB <= b) return { days: daysFull.slice(0, horizonN), actions };
@@ -679,7 +741,8 @@ function materializeResult(days, policy, actions, allowMixing, initialMonthSpend
     notes: d.notes, trips: [], day_mode: 'none',
     pass_rides: 0, card_rides: 0, bus_legs: 0,
     cash_cost: 0, metro_cash: 0, bus_cash: 0, pass_purchase_cost: 0,
-    pass_events: [], active_pass_id: null, active_pass_name: '', pass_remaining_after: null
+    pass_events: [], active_pass_id: null, active_pass_name: '', pass_remaining_after: null,
+    has_manual_override: false
   }));
 
   const passesSchedule = [];
@@ -810,6 +873,7 @@ function materializeResult(days, policy, actions, allowMixing, initialMonthSpend
     else if (cd.pass_rides > 0) cd.day_mode = 'pass';
     else if (cd.card_rides > 0) cd.day_mode = 'card';
     else cd.day_mode = 'none';
+    cd.has_manual_override = cd.trips.some((t) => !!t.method_override);
 
     let mm = monthlyMap[cd.month];
     if (!mm) {
@@ -890,29 +954,42 @@ function solveDP(daysFull, horizonN, policy, allowedTiers, allowMixing, existing
     const pk = `${a}_${b}_${ridesCap}`;
     let cands = candCache[pk];
     if (!cands) {
-      if (!allowMixing) {
-        let totalTr = 0;
-        for (let di = a; di <= b; di++) totalTr += preTrips[di].length;
-        const u = Math.min(ridesCap, totalTr);
-        const s = new Set();
-        for (let i = 0; i < u; i++) s.add(i);
-        cands = [[s, u]];
-      } else {
-        const scored = [];
-        let li = 0;
-        for (let di = a; di <= b; di++) {
-          const arr = preTrips[di];
-          for (let j = 0; j < arr.length; j++) {
-            if (arr[j][5] > 0) scored.push([arr[j][5], arr[j][1], li]);
-            li++;
-          }
+      const forcedPass = [];
+      const autoList = [];
+      let li = 0;
+      for (let di = a; di <= b; di++) {
+        const arr = preTrips[di];
+        for (let j = 0; j < arr.length; j++) {
+          const fcode = arr[j][6] || 0;
+          if (fcode === 1) forcedPass.push(li);
+          else if (fcode === 0) autoList.push([arr[j][5], arr[j][1], li]);
+          li++;
         }
+      }
+      const basePass = forcedPass.slice(0, ridesCap);
+      const remCap = Math.max(0, ridesCap - basePass.length);
+      if (!allowMixing) {
+        const s = new Set(basePass);
+        const u = Math.min(remCap, autoList.length);
+        for (let i = 0; i < u; i++) s.add(autoList[i][2]);
+        cands = [[s, s.size]];
+      } else {
+        const scored = autoList.filter((x) => x[0] > 0);
         scored.sort((x, y) => (y[0] - x[0]) || (y[1] - x[1]) || (x[2] - y[2]));
-        const kMax = Math.min(ridesCap, scored.length);
-        cands = [[new Set(scored.slice(0, kMax).map((x) => x[2])), kMax]];
+        const kMax = Math.min(remCap, scored.length);
+        const makeSet = (cnt) => {
+          const s = new Set(basePass);
+          for (let i = 0; i < cnt; i++) s.add(scored[i][2]);
+          return s;
+        };
+        const fullSet = makeSet(kMax);
+        cands = [[fullSet, fullSet.size]];
         if (kMax > 0 && kMax === scored.length) {
           [1, 2, 3].forEach((drop) => {
-            if (kMax - drop >= 0) cands.push([new Set(scored.slice(0, kMax - drop).map((x) => x[2])), kMax - drop]);
+            if (kMax - drop >= 0) {
+              const ds = makeSet(kMax - drop);
+              cands.push([ds, ds.size]);
+            }
           });
         }
       }
@@ -1030,7 +1107,12 @@ function simulateFixedStrategy(daysFull, horizonN, policy, mode, tier, existingP
     const exRides = existingPass.remaining_rides;
     let cum = 0, e = exEndMax;
     for (let di = 0; di <= exEndMax; di++) {
-      cum += days[di].trips.length;
+      let elig = 0;
+      const arr = days[di].trips;
+      for (let j = 0; j < arr.length; j++) {
+        if (arr[j].method_override !== 'card') elig += 1;
+      }
+      cum += elig;
       if (cum >= exRides) { e = di; break; }
     }
     const pset = getBestPassSet(dayMonths, preTrips, 0, e, exRides, mCurr, threshold, false);
@@ -1055,7 +1137,12 @@ function simulateFixedStrategy(daysFull, horizonN, policy, mode, tier, existingP
       if (mode === 'continuous') {
         let cum = 0;
         for (let di = t; di <= maxEnd; di++) {
-          cum += days[di].trips.length;
+          let elig = 0;
+          const arr = days[di].trips;
+          for (let j = 0; j < arr.length; j++) {
+            if (arr[j].method_override !== 'card') elig += 1;
+          }
+          cum += elig;
           if (cum >= tier.rides) { e = di; break; }
         }
       }
@@ -1180,9 +1267,9 @@ function replayPastWindow(cfg, policy, startDate, todayDate, adoptedPlan) {
   const actualStart = addDays(todayDate, -clampedLen);
   const todayS = fmtDate(todayDate);
   const todayMk = todayS.slice(0, 7);
-  const threshold = policy.monthly_discount_threshold;
-  const discount = policy.monthly_discount_rate;
-  const td = policy.transfer_discount;
+  const threshold = Number(policy.monthly_threshold != null ? policy.monthly_threshold : 90);
+  const discount = Number(policy.monthly_discount != null ? policy.monthly_discount : 0.9);
+  const td = Number(policy.bus_transfer_discount != null ? policy.bus_transfer_discount : 1.0);
   const initM = Math.max(0, Number(cfg.initial_month_spend || 0));
   const initEx = resolveExistingPass(cfg, policy, actualStart);
   const pastDays = buildTimeline(cfg, actualStart, clampedLen);
@@ -1214,16 +1301,36 @@ function replayPastWindow(cfg, policy, startDate, todayDate, adoptedPlan) {
       };
     });
 
+    function countForcedPassInSpan(startDi, expiryStr) {
+      let cnt = 0;
+      for (let k = startDi; k < pastDays.length; k++) {
+        const dStr = pastDays[k].date;
+        if (dStr > expiryStr) break;
+        if (k > startDi && passByStart[dStr]) break;
+        const arr = pastDays[k].trips;
+        for (let t = 0; t < arr.length; t++) {
+          if (arr[t].method_override === 'pass') cnt += 1;
+        }
+      }
+      return cnt;
+    }
+
+    let forcedPassRemaining = curPass ? countForcedPassInSpan(0, curPass.expiry_date) : 0;
+
     for (let di = 0; di < pastDays.length; di++) {
       const day = pastDays[di];
       if (day.month !== prevM) { m = 0; prevM = day.month; }
       const passEvents = [];
       let passPurchaseCost = 0;
 
-      if (curPass && day.date > curPass.expiry_date) curPass = null;
+      if (curPass && day.date > curPass.expiry_date) {
+        curPass = null;
+        forcedPassRemaining = 0;
+      }
       if (passByStart[day.date]) {
         const np = passByStart[day.date];
         curPass = { seq: np.seq, tier_id: np.tier_id, tier_name: np.tier_name, expiry_date: np.expiry_date, remaining: np.remaining };
+        forcedPassRemaining = countForcedPassInSpan(di, curPass.expiry_date);
         passPurchaseCost = np.price;
         passEvents.push({ type: 'activate', tier_name: np.tier_name, price: np.price, expiry_date: np.expiry_date });
       } else if (di === 0 && curPass && curPass.seq === 0) {
@@ -1231,7 +1338,8 @@ function replayPastWindow(cfg, policy, startDate, todayDate, adoptedPlan) {
       }
 
       const dayTrips = [];
-      let passRides = 0, cardRides = 0, metroCash = 0, busCash = day.standalone_bus_cost || 0;
+      let passRides = 0, cardRides = 0, busLegs = day.standalone_bus_legs || 0;
+      let metroCash = 0, busCash = day.standalone_bus_cost || 0;
       for (let j = 0; j < day.trips.length; j++) {
         const tr = day.trips[j];
         const tc = tripCosts(tr, m, threshold, discount, td);
@@ -1242,13 +1350,33 @@ function replayPastWindow(cfg, policy, startDate, todayDate, adoptedPlan) {
           (tr.bus_after_legs || []).forEach((x) => { sum += Math.max(0, Number(x.fare) || 0); });
           busRaw = round2(sum);
         }
-        const usePass = !!(curPass && curPass.remaining > 0 && tc.saving_if_pass > 0);
-        if (usePass) {
+        busLegs += (tr.bus_before || 0) + (tr.bus_after || 0);
+
+        const ov = tr.method_override || null;
+        let usePass = false;
+        let overrideUnmet = false;
+        if (ov === 'card') {
+          usePass = false;
+        } else if (ov === 'pass') {
+          if (curPass) forcedPassRemaining = Math.max(0, forcedPassRemaining - 1);
+          if (curPass && curPass.remaining > 0) {
+            usePass = true;
+          } else {
+            usePass = false;
+            overrideUnmet = true;
+          }
+        } else {
+          const availForAuto = curPass ? (curPass.remaining - forcedPassRemaining) : 0;
+          usePass = !!(curPass && availForAuto > 0 && tc.saving_if_pass > 0);
+        }
+
+        if (usePass && curPass) {
           curPass.remaining -= 1;
           passRides += 1;
           busCash = round2(busCash + tc.pass_bus);
           dayTrips.push({
-            day_idx: di, date: day.date, method: 'pass', fare: tr.fare,
+            day_idx: di, trip_idx: j, date: day.date, method: 'pass',
+            method_override: ov, override_unmet: false, fare: tr.fare,
             bus_before: tr.bus_before, bus_after: tr.bus_after, bus_fare: tr.bus_fare, bus_raw: busRaw,
             cash: tc.pass_cash, metro_cash: 0, bus_cash: tc.pass_bus,
             transfer_saved: tc.pass_transfer_saved, month_disc_saved: 0,
@@ -1263,7 +1391,8 @@ function replayPastWindow(cfg, policy, startDate, todayDate, adoptedPlan) {
           metroCash = round2(metroCash + tc.card_metro);
           busCash = round2(busCash + tc.card_bus);
           dayTrips.push({
-            day_idx: di, date: day.date, method: 'card', fare: tr.fare,
+            day_idx: di, trip_idx: j, date: day.date, method: 'card',
+            method_override: ov, override_unmet: overrideUnmet, fare: tr.fare,
             bus_before: tr.bus_before, bus_after: tr.bus_after, bus_fare: tr.bus_fare, bus_raw: busRaw,
             cash: tc.card_total, metro_cash: tc.card_metro, bus_cash: tc.card_bus,
             transfer_saved: tc.card_transfer_saved, month_disc_saved: tc.card_month_disc_saved,
@@ -1279,7 +1408,8 @@ function replayPastWindow(cfg, policy, startDate, todayDate, adoptedPlan) {
       pastCal.push({
         date: day.date, month: day.month, weekday: day.weekday, is_past: true,
         holiday_name: day.holiday.holiday_name, holiday_tag: day.holiday.tag,
-        day_mode: mode, pass_rides: passRides, card_rides: cardRides,
+        notes: day.notes || [],
+        day_mode: mode, pass_rides: passRides, card_rides: cardRides, bus_legs: busLegs,
         metro_cash: metroCash, bus_cash: busCash,
         cash_cost: round2(metroCash + busCash),
         pass_purchase_cost: passPurchaseCost,
@@ -1287,7 +1417,8 @@ function replayPastWindow(cfg, policy, startDate, todayDate, adoptedPlan) {
         active_pass_name: curPass ? curPass.tier_name : '',
         pass_remaining_after: curPass ? curPass.remaining : 0,
         pass_events: passEvents,
-        trips: dayTrips
+        trips: dayTrips,
+        has_manual_override: dayTrips.some((t) => !!t.method_override)
       });
     }
     endM = (pastDays.length && pastDays[pastDays.length - 1].month === todayMk) ? round2(m) : 0;
@@ -1311,7 +1442,8 @@ function replayPastWindow(cfg, policy, startDate, todayDate, adoptedPlan) {
         if (pastCal[i].month !== todayMk) break;
         mSum = round2(mSum + (pastCal[i].metro_cash || 0));
       }
-      endM = Math.min(threshold, mSum);
+      const mBase = (pastDays.length && pastDays[0].month === todayMk) ? initM : 0;
+      endM = Math.min(threshold, round2(mBase + mSum));
     } else {
       endM = 0;
     }
@@ -1444,9 +1576,52 @@ function solveAllStrategies(cfg, opts) {
       s.subtitle = '同时等价于：' + s.merged_names.join(' / ');
     }
     if (pastCal.length) {
-      s.calendar = pastCal.concat(s.calendar || []);
+      const pastCopy = pastCal.map((c) => Object.assign({}, c, {
+        trips: (c.trips || []).map((t) => Object.assign({}, t))
+      }));
+      s.calendar = pastCopy.concat(s.calendar || []);
     }
   });
+
+  const rawOv = cfg.trip_method_overrides;
+  const hasAnyOv = !!(rawOv && typeof rawOv === 'object' && Object.keys(rawOv).some((ds) => {
+    const dv = rawOv[ds];
+    return dv && typeof dv === 'object' && Object.keys(dv).some((k) => dv[k] === 'pass' || dv[k] === 'card');
+  }));
+  if (hasAnyOv) {
+    const autoCfg = Object.assign({}, cfg, { trip_method_overrides: {} });
+    const autoRes = solveAllStrategies(autoCfg, opts);
+    const autoById = {};
+    (autoRes.strategies || []).forEach((st) => { autoById[st.id] = st.calendar || []; });
+    const autoFallback = (autoRes.strategies && autoRes.strategies[0] && autoRes.strategies[0].calendar) || [];
+    merged.forEach((s) => {
+      const refCal = autoById[s.id] || autoFallback;
+      const autoMap = {};
+      refCal.forEach((rcd) => {
+        const rds = rcd.date || '';
+        (rcd.trips || []).forEach((rt, ri) => {
+          const tIdx = rt.trip_idx != null ? rt.trip_idx : ri;
+          autoMap[`${rds}#${tIdx}`] = rt.method || '';
+        });
+      });
+      (s.calendar || []).forEach((cd) => {
+        const cds = cd.date || '';
+        let anyDiff = false;
+        (cd.trips || []).forEach((tr, ti) => {
+          const tIdx = tr.trip_idx != null ? tr.trip_idx : ti;
+          const autoM = autoMap[`${cds}#${tIdx}`];
+          const diff = !!(tr.method_override && autoM !== undefined && tr.method !== autoM);
+          tr.differs_from_auto = diff;
+          if (diff) anyDiff = true;
+        });
+        cd.has_override_diff = anyDiff;
+      });
+    });
+  } else {
+    merged.forEach((s) => {
+      (s.calendar || []).forEach((cd) => { cd.has_override_diff = false; });
+    });
+  }
 
   return {
     ok: true,
@@ -1538,10 +1713,30 @@ function buildReminderEvents(strategy, opts) {
   return out;
 }
 
+function matchRecurringRuleOnDate(r, ds, fallbackAnchorStr) {
+  if (!r || r.enabled === false) return false;
+  if (r.start_date && ds < r.start_date) return false;
+  if (r.end_date && ds > r.end_date) return false;
+  if (Array.isArray(r.excluded_dates) && r.excluded_dates.indexOf(ds) >= 0) return false;
+  const d = parseDate(ds);
+  if (!d) return false;
+  const hinfo = getHolidayInfo(d);
+  if (r.follow_holidays && hinfo.is_holiday) return false;
+  if ((r.kind || 'weekdays') === 'weekdays') {
+    const wd = getWeekdayMon0(d);
+    return (r.weekdays || []).map(Number).indexOf(wd) >= 0;
+  }
+  const rInt = Math.max(1, Number(r.interval_days || 7));
+  const rAnc = parseDate(r.anchor_date || r.start_date || fallbackAnchorStr) || d;
+  const delta = diffDays(d, rAnc);
+  return delta >= 0 && delta % rInt === 0;
+}
+
 module.exports = {
   DEFAULT_POLICY,
   fmtDate,
   solveAllStrategies,
   projectProfileProgress,
-  buildReminderEvents
+  buildReminderEvents,
+  matchRecurringRuleOnDate
 };
