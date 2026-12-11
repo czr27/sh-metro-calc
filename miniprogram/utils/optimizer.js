@@ -1286,149 +1286,185 @@ function replayPastWindow(cfg, policy, startDate, todayDate, adoptedPlan) {
   if (adoptedPasses.length > 0 || initEx) {
     let m = initM;
     let prevM = pastDays.length ? pastDays[0].month : '';
-    let curPass = initEx
-      ? { seq: 0, tier_id: initEx.id || 'existing', tier_name: initEx.name || '已有次卡', expiry_date: initEx.expiry_date, remaining: initEx.remaining_rides }
+    const initExSeg = initEx
+      ? {
+          seq: 0,
+          is_existing: true,
+          tier_id: initEx.id || 'existing',
+          tier_name: initEx.name || '已有次卡',
+          price: 0,
+          expiry_date: initEx.expiry_date || '',
+          rides_cap: initEx.remaining_rides || 0
+        }
       : null;
     const passByStart = {};
     adoptedPasses.forEach((p, idx) => {
       passByStart[p.activate_date] = {
         seq: idx + 1,
+        is_existing: false,
         tier_id: p.tier_id || 'p45',
         tier_name: p.tier_name || '次卡',
         price: p.price || 0,
-        expiry_date: p.natural_expiry || p.end_date,
-        remaining: p.rides_total || 0
+        expiry_date: p.natural_expiry || p.end_date || '',
+        rides_cap: p.rides_total || 0
       };
     });
 
-    function countForcedPassInSpan(startDi, expiryStr) {
-      let cnt = 0;
-      for (let k = startDi; k < pastDays.length; k++) {
-        const dStr = pastDays[k].date;
-        if (dStr > expiryStr) break;
-        if (k > startDi && passByStart[dStr]) break;
-        const arr = pastDays[k].trips;
-        for (let t = 0; t < arr.length; t++) {
-          if (arr[t].method_override === 'pass') cnt += 1;
-        }
+    let curPassAtEnd = null;
+    let di = 0;
+    while (di < pastDays.length) {
+      const day0 = pastDays[di];
+      let segPass = null;
+      if (passByStart[day0.date]) {
+        segPass = passByStart[day0.date];
+      } else if (di === 0 && initExSeg && day0.date <= initExSeg.expiry_date) {
+        segPass = initExSeg;
       }
-      return cnt;
+
+      if (segPass) {
+        let segEndPast = di;
+        while (segEndPast + 1 < pastDays.length) {
+          const nxtDs = pastDays[segEndPast + 1].date;
+          if (nxtDs > segPass.expiry_date || passByStart[nxtDs]) break;
+          segEndPast += 1;
+        }
+
+        if (day0.month !== prevM) { m = 0; prevM = day0.month; }
+
+        const spansFuture = (segEndPast === pastDays.length - 1) && (segPass.expiry_date >= todayS);
+        const pastSlice = pastDays.slice(di, segEndPast + 1);
+        let spanDays = pastSlice;
+        if (spansFuture) {
+          const expD = parseDate(segPass.expiry_date) || todayDate;
+          const futLen = Math.max(1, Math.min(40, diffDays(expD, todayDate) + 1));
+          const futDays = buildTimeline(cfg, todayDate, futLen);
+          spanDays = pastSlice.concat(futDays);
+        }
+
+        const spanMonths = spanDays.map((d) => d.month);
+        const spanPre = precomputeDayTrips(spanDays, threshold, discount, td);
+        const pset = getBestPassSet(spanMonths, spanPre, 0, spanDays.length - 1, segPass.rides_cap, m, threshold, true);
+        const sim = simulateDetailedWindow(spanDays, 0, spanDays.length - 1, pset, m, threshold, discount, td);
+        const detsByLocal = {};
+        sim.details.forEach((dItem) => {
+          if (!detsByLocal[dItem.day_idx]) detsByLocal[dItem.day_idx] = [];
+          detsByLocal[dItem.day_idx].push(dItem);
+        });
+
+        let rem = segPass.rides_cap;
+        let exhaustedLogged = false;
+        for (let localDi = 0; localDi < pastSlice.length; localDi++) {
+          const day = pastSlice[localDi];
+          const absDi = di + localDi;
+          if (day.month !== prevM) { m = 0; prevM = day.month; }
+          const passEvents = [];
+          let passPurchaseCost = 0;
+          if (localDi === 0) {
+            if (segPass.is_existing) {
+              passEvents.push({ type: 'existing', tier_name: segPass.tier_name, expiry_date: segPass.expiry_date });
+            } else {
+              passPurchaseCost = segPass.price;
+              passEvents.push({
+                type: 'activate', tier_name: segPass.tier_name,
+                price: segPass.price, expiry_date: segPass.expiry_date
+              });
+            }
+          }
+
+          const dayTrips = [];
+          let passRides = 0, cardRides = 0, busLegs = day.standalone_bus_legs || 0;
+          let metroCash = 0, busCash = day.standalone_bus_cost || 0;
+          (detsByLocal[localDi] || []).forEach((dItem) => {
+            const itemCopy = Object.assign({}, dItem, { day_idx: absDi });
+            dayTrips.push(itemCopy);
+            if (itemCopy.method === 'pass') {
+              passRides += 1;
+              rem -= 1;
+              if (rem === 0 && !exhaustedLogged) {
+                exhaustedLogged = true;
+                passEvents.push({ type: 'exhaust', tier_name: segPass.tier_name });
+              }
+            } else {
+              cardRides += 1;
+            }
+            busLegs += (itemCopy.bus_before || 0) + (itemCopy.bus_after || 0);
+            metroCash = round2(metroCash + (itemCopy.metro_cash || 0));
+            busCash = round2(busCash + (itemCopy.bus_cash || 0));
+            if (itemCopy.m_after != null) m = itemCopy.m_after;
+          });
+
+          if (day.date === segPass.expiry_date && rem > 0) {
+            passEvents.push({ type: 'expire', tier_name: segPass.tier_name });
+          }
+          const mode = passRides > 0 && cardRides > 0 ? 'mixed'
+            : (passRides > 0 ? 'pass' : (cardRides > 0 ? 'card' : 'rest'));
+          pastCal.push({
+            date: day.date, month: day.month, weekday: day.weekday, is_past: true,
+            holiday_name: day.holiday.holiday_name, holiday_tag: day.holiday.tag,
+            notes: day.notes || [],
+            day_mode: mode, pass_rides: passRides, card_rides: cardRides, bus_legs: busLegs,
+            metro_cash: metroCash, bus_cash: busCash,
+            cash_cost: round2(metroCash + busCash),
+            pass_purchase_cost: passPurchaseCost,
+            active_pass_id: segPass.seq,
+            active_pass_name: segPass.tier_name,
+            pass_remaining_after: rem,
+            pass_events: passEvents,
+            trips: dayTrips,
+            has_manual_override: dayTrips.some((t) => !!t.method_override)
+          });
+        }
+
+        if (spansFuture && rem > 0) {
+          curPassAtEnd = {
+            tier_id: segPass.tier_id,
+            tier_name: segPass.tier_name,
+            expiry_date: segPass.expiry_date,
+            remaining: rem
+          };
+        }
+        di = segEndPast + 1;
+      } else {
+        const day = pastDays[di];
+        if (day.month !== prevM) { m = 0; prevM = day.month; }
+        const sim = simulateDetailedWindow(pastDays, di, di, new Set(), m, threshold, discount, td);
+        m = sim.mOut;
+        let busLegs = day.standalone_bus_legs || 0;
+        let metroCash = 0, busCash = day.standalone_bus_cost || 0;
+        sim.details.forEach((dItem) => {
+          busLegs += (dItem.bus_before || 0) + (dItem.bus_after || 0);
+          metroCash = round2(metroCash + (dItem.metro_cash || 0));
+          busCash = round2(busCash + (dItem.bus_cash || 0));
+        });
+        const cardRides = sim.details.length;
+        const mode = cardRides > 0 ? 'card' : 'rest';
+        pastCal.push({
+          date: day.date, month: day.month, weekday: day.weekday, is_past: true,
+          holiday_name: day.holiday.holiday_name, holiday_tag: day.holiday.tag,
+          notes: day.notes || [],
+          day_mode: mode, pass_rides: 0, card_rides: cardRides, bus_legs: busLegs,
+          metro_cash: metroCash, bus_cash: busCash,
+          cash_cost: round2(metroCash + busCash),
+          pass_purchase_cost: 0,
+          active_pass_id: null,
+          active_pass_name: '',
+          pass_remaining_after: 0,
+          pass_events: [],
+          trips: sim.details,
+          has_manual_override: sim.details.some((t) => !!t.method_override)
+        });
+        di += 1;
+      }
     }
 
-    let forcedPassRemaining = curPass ? countForcedPassInSpan(0, curPass.expiry_date) : 0;
-
-    for (let di = 0; di < pastDays.length; di++) {
-      const day = pastDays[di];
-      if (day.month !== prevM) { m = 0; prevM = day.month; }
-      const passEvents = [];
-      let passPurchaseCost = 0;
-
-      if (curPass && day.date > curPass.expiry_date) {
-        curPass = null;
-        forcedPassRemaining = 0;
-      }
-      if (passByStart[day.date]) {
-        const np = passByStart[day.date];
-        curPass = { seq: np.seq, tier_id: np.tier_id, tier_name: np.tier_name, expiry_date: np.expiry_date, remaining: np.remaining };
-        forcedPassRemaining = countForcedPassInSpan(di, curPass.expiry_date);
-        passPurchaseCost = np.price;
-        passEvents.push({ type: 'activate', tier_name: np.tier_name, price: np.price, expiry_date: np.expiry_date });
-      } else if (di === 0 && curPass && curPass.seq === 0) {
-        passEvents.push({ type: 'existing', tier_name: curPass.tier_name, expiry_date: curPass.expiry_date });
-      }
-
-      const dayTrips = [];
-      let passRides = 0, cardRides = 0, busLegs = day.standalone_bus_legs || 0;
-      let metroCash = 0, busCash = day.standalone_bus_cost || 0;
-      for (let j = 0; j < day.trips.length; j++) {
-        const tr = day.trips[j];
-        const tc = tripCosts(tr, m, threshold, discount, td);
-        let busRaw = round2((tr.bus_before + tr.bus_after) * (tr.bus_fare || 0));
-        if (Array.isArray(tr.bus_before_legs) || Array.isArray(tr.bus_after_legs)) {
-          let sum = 0;
-          (tr.bus_before_legs || []).forEach((x) => { sum += Math.max(0, Number(x.fare) || 0); });
-          (tr.bus_after_legs || []).forEach((x) => { sum += Math.max(0, Number(x.fare) || 0); });
-          busRaw = round2(sum);
-        }
-        busLegs += (tr.bus_before || 0) + (tr.bus_after || 0);
-
-        const ov = tr.method_override || null;
-        let usePass = false;
-        let overrideUnmet = false;
-        if (ov === 'card') {
-          usePass = false;
-        } else if (ov === 'pass') {
-          if (curPass) forcedPassRemaining = Math.max(0, forcedPassRemaining - 1);
-          if (curPass && curPass.remaining > 0) {
-            usePass = true;
-          } else {
-            usePass = false;
-            overrideUnmet = true;
-          }
-        } else {
-          const availForAuto = curPass ? (curPass.remaining - forcedPassRemaining) : 0;
-          usePass = !!(curPass && availForAuto > 0 && tc.saving_if_pass > 0);
-        }
-
-        if (usePass && curPass) {
-          curPass.remaining -= 1;
-          passRides += 1;
-          busCash = round2(busCash + tc.pass_bus);
-          dayTrips.push({
-            day_idx: di, trip_idx: j, date: day.date, method: 'pass',
-            method_override: ov, override_unmet: false, fare: tr.fare,
-            bus_before: tr.bus_before, bus_after: tr.bus_after, bus_fare: tr.bus_fare, bus_raw: busRaw,
-            cash: tc.pass_cash, metro_cash: 0, bus_cash: tc.pass_bus,
-            transfer_saved: tc.pass_transfer_saved, month_disc_saved: 0,
-            m_after: m, source: tr.source, label: tr.label
-          });
-          if (curPass.remaining === 0) {
-            passEvents.push({ type: 'exhaust', tier_name: curPass.tier_name });
-          }
-        } else {
-          cardRides += 1;
-          m = tc.card_m_next;
-          metroCash = round2(metroCash + tc.card_metro);
-          busCash = round2(busCash + tc.card_bus);
-          dayTrips.push({
-            day_idx: di, trip_idx: j, date: day.date, method: 'card',
-            method_override: ov, override_unmet: overrideUnmet, fare: tr.fare,
-            bus_before: tr.bus_before, bus_after: tr.bus_after, bus_fare: tr.bus_fare, bus_raw: busRaw,
-            cash: tc.card_total, metro_cash: tc.card_metro, bus_cash: tc.card_bus,
-            transfer_saved: tc.card_transfer_saved, month_disc_saved: tc.card_month_disc_saved,
-            m_after: m, source: tr.source, label: tr.label
-          });
-        }
-      }
-      if (curPass && day.date === curPass.expiry_date && curPass.remaining > 0) {
-        passEvents.push({ type: 'expire', tier_name: curPass.tier_name });
-      }
-      const mode = passRides > 0 && cardRides > 0 ? 'mixed'
-        : (passRides > 0 ? 'pass' : (cardRides > 0 ? 'card' : 'rest'));
-      pastCal.push({
-        date: day.date, month: day.month, weekday: day.weekday, is_past: true,
-        holiday_name: day.holiday.holiday_name, holiday_tag: day.holiday.tag,
-        notes: day.notes || [],
-        day_mode: mode, pass_rides: passRides, card_rides: cardRides, bus_legs: busLegs,
-        metro_cash: metroCash, bus_cash: busCash,
-        cash_cost: round2(metroCash + busCash),
-        pass_purchase_cost: passPurchaseCost,
-        active_pass_id: curPass ? curPass.seq : null,
-        active_pass_name: curPass ? curPass.tier_name : '',
-        pass_remaining_after: curPass ? curPass.remaining : 0,
-        pass_events: passEvents,
-        trips: dayTrips,
-        has_manual_override: dayTrips.some((t) => !!t.method_override)
-      });
-    }
     endM = (pastDays.length && pastDays[pastDays.length - 1].month === todayMk) ? round2(m) : 0;
-    if (curPass && curPass.expiry_date >= todayS && curPass.remaining > 0) {
+    if (curPassAtEnd && curPassAtEnd.expiry_date >= todayS && curPassAtEnd.remaining > 0) {
       activePassState = {
-        id: curPass.tier_id,
-        name: curPass.tier_name.startsWith('已有') ? curPass.tier_name : ('已有' + curPass.tier_name),
-        expiry_date: curPass.expiry_date,
-        end_idx: diffDays(parseDate(curPass.expiry_date), todayDate),
-        remaining_rides: curPass.remaining
+        id: curPassAtEnd.tier_id,
+        name: curPassAtEnd.tier_name.startsWith('已有') ? curPassAtEnd.tier_name : ('已有' + curPassAtEnd.tier_name),
+        expiry_date: curPassAtEnd.expiry_date,
+        end_idx: diffDays(parseDate(curPassAtEnd.expiry_date), todayDate),
+        remaining_rides: curPassAtEnd.remaining
       };
     }
   } else {

@@ -1721,13 +1721,15 @@ def _replay_past_window(
     if adopted_passes or init_ex is not None:
         m = init_m
         prev_m = past_days[0]["month"] if past_days else ""
-        cur_pass: Optional[Dict[str, Any]] = (
+        init_ex_seg: Optional[Dict[str, Any]] = (
             {
                 "seq": 0,
+                "is_existing": True,
                 "tier_id": init_ex.get("id") or "existing",
                 "tier_name": init_ex.get("name") or "已有次卡",
+                "price": 0.0,
                 "expiry_date": init_ex.get("expiry_date") or "",
-                "remaining": int(init_ex.get("remaining_rides") or 0),
+                "rides_cap": int(init_ex.get("remaining_rides") or 0),
             }
             if init_ex
             else None
@@ -1736,190 +1738,205 @@ def _replay_past_window(
         for idx_p, p in enumerate(adopted_passes):
             pass_by_start[str(p["activate_date"])] = {
                 "seq": idx_p + 1,
+                "is_existing": False,
                 "tier_id": p.get("tier_id") or "p45",
                 "tier_name": p.get("tier_name") or "次卡",
                 "price": float(p.get("price") or 0.0),
                 "expiry_date": str(p.get("natural_expiry") or p.get("end_date") or ""),
-                "remaining": int(p.get("rides_total") or 0),
+                "rides_cap": int(p.get("rides_total") or 0),
             }
 
-        def _count_forced_pass_in_span(start_di: int, expiry_str: str) -> int:
-            cnt = 0
-            for k in range(start_di, len(past_days)):
-                d_str = past_days[k]["date"]
-                if d_str > expiry_str:
-                    break
-                if k > start_di and d_str in pass_by_start:
-                    break
-                for tr_k in past_days[k]["trips"]:
-                    if tr_k.method_override == "pass":
-                        cnt += 1
-            return cnt
+        cur_pass_at_end: Optional[Dict[str, Any]] = None
+        di = 0
+        while di < len(past_days):
+            day0 = past_days[di]
+            seg_pass: Optional[Dict[str, Any]] = None
+            if day0["date"] in pass_by_start:
+                seg_pass = pass_by_start[day0["date"]]
+            elif di == 0 and init_ex_seg is not None and day0["date"] <= init_ex_seg["expiry_date"]:
+                seg_pass = init_ex_seg
 
-        forced_pass_remaining = (
-            _count_forced_pass_in_span(0, cur_pass["expiry_date"])
-            if cur_pass is not None
-            else 0
-        )
+            if seg_pass is not None:
+                # 找出该张次卡在 past_days 中的连续覆盖区间 [di, seg_end_past]
+                seg_end_past = di
+                while seg_end_past + 1 < len(past_days):
+                    nxt_ds = past_days[seg_end_past + 1]["date"]
+                    if nxt_ds > seg_pass["expiry_date"] or nxt_ds in pass_by_start:
+                        break
+                    seg_end_past += 1
 
-        for di, day in enumerate(past_days):
-            if day["month"] != prev_m:
-                m = 0.0
-                prev_m = day["month"]
-            pass_events: List[Dict[str, Any]] = []
-            pass_purchase_cost = 0.0
+                if day0["month"] != prev_m:
+                    m = 0.0
+                    prev_m = day0["month"]
 
-            if cur_pass and day["date"] > cur_pass["expiry_date"]:
-                cur_pass = None
-                forced_pass_remaining = 0
-            if day["date"] in pass_by_start:
-                np = pass_by_start[day["date"]]
-                cur_pass = {
-                    "seq": np["seq"],
-                    "tier_id": np["tier_id"],
-                    "tier_name": np["tier_name"],
-                    "expiry_date": np["expiry_date"],
-                    "remaining": np["remaining"],
-                }
-                forced_pass_remaining = _count_forced_pass_in_span(di, cur_pass["expiry_date"])
-                pass_purchase_cost = np["price"]
-                pass_events.append(
-                    {"type": "activate", "tier_name": np["tier_name"], "price": np["price"], "expiry_date": np["expiry_date"]}
-                )
-            elif di == 0 and cur_pass and cur_pass["seq"] == 0:
-                pass_events.append(
-                    {"type": "existing", "tier_name": cur_pass["tier_name"], "expiry_date": cur_pass["expiry_date"]}
-                )
-
-            day_trips: List[Dict[str, Any]] = []
-            pass_rides = 0
-            card_rides = 0
-            bus_legs = int(day.get("standalone_bus_legs") or 0)
-            metro_cash = 0.0
-            bus_cash = float(day.get("standalone_bus_cost") or 0.0)
-            for ti, tr in enumerate(day["trips"]):
-                tc = _trip_costs(tr, m, threshold, discount, td)
-                if tr.bus_before_legs is not None or tr.bus_after_legs is not None:
-                    bus_raw = round(
-                        sum(max(0.0, float(x.get("fare") or 0.0)) for x in (tr.bus_before_legs or []))
-                        + sum(max(0.0, float(x.get("fare") or 0.0)) for x in (tr.bus_after_legs or [])),
-                        2,
-                    )
+                # 若次卡有效期跨过今天，将剩余有效期内的未来行程一并纳入最优单趟分配，
+                # 避免低票价/临时注入行程在过去窗口内盲目占掉次卡次数
+                spans_future = (seg_end_past == len(past_days) - 1) and (seg_pass["expiry_date"] >= today_s)
+                past_slice = past_days[di : seg_end_past + 1]
+                if spans_future:
+                    exp_d = _parse_date(seg_pass["expiry_date"], today_date) or today_date
+                    fut_len = max(1, min(40, (exp_d - today_date).days + 1))
+                    fut_days, _ = build_timeline(cfg, today_date, fut_len)
+                    span_days = past_slice + fut_days
                 else:
-                    bus_raw = round((tr.bus_before + tr.bus_after) * float(tr.bus_fare or 0.0), 2)
-                bus_legs += tr.bus_before + tr.bus_after
+                    span_days = past_slice
 
-                ov = tr.method_override
-                override_unmet = False
-                if ov == "card":
-                    use_pass = False
-                elif ov == "pass":
-                    if cur_pass is not None:
-                        forced_pass_remaining = max(0, forced_pass_remaining - 1)
-                    if cur_pass is not None and cur_pass["remaining"] > 0:
-                        use_pass = True
-                    else:
-                        use_pass = False
-                        override_unmet = True
-                else:
-                    avail_for_auto = (cur_pass["remaining"] - forced_pass_remaining) if cur_pass is not None else 0
-                    use_pass = bool(cur_pass is not None and avail_for_auto > 0 and tc["saving_if_pass"] > 0)
+                _, _, _, span_dets = _best_window_allocation(
+                    span_days,
+                    0,
+                    len(span_days) - 1,
+                    seg_pass["rides_cap"],
+                    m,
+                    threshold,
+                    discount,
+                    td,
+                    True,
+                    True,
+                )
+                dets_by_local: Dict[int, List[Dict[str, Any]]] = {}
+                for d_item in span_dets:
+                    dets_by_local.setdefault(d_item["day_idx"], []).append(d_item)
 
-                if use_pass and cur_pass is not None:
-                    cur_pass["remaining"] -= 1
-                    pass_rides += 1
-                    bus_cash = round(bus_cash + tc["pass_bus"], 2)
-                    day_trips.append(
+                rem = seg_pass["rides_cap"]
+                exhausted_logged = False
+                for local_di, day in enumerate(past_slice):
+                    abs_di = di + local_di
+                    if day["month"] != prev_m:
+                        m = 0.0
+                        prev_m = day["month"]
+                    pass_events: List[Dict[str, Any]] = []
+                    pass_purchase_cost = 0.0
+                    if local_di == 0:
+                        if seg_pass["is_existing"]:
+                            pass_events.append(
+                                {"type": "existing", "tier_name": seg_pass["tier_name"], "expiry_date": seg_pass["expiry_date"]}
+                            )
+                        else:
+                            pass_purchase_cost = seg_pass["price"]
+                            pass_events.append(
+                                {
+                                    "type": "activate",
+                                    "tier_name": seg_pass["tier_name"],
+                                    "price": seg_pass["price"],
+                                    "expiry_date": seg_pass["expiry_date"],
+                                }
+                            )
+
+                    day_trips: List[Dict[str, Any]] = []
+                    pass_rides = 0
+                    card_rides = 0
+                    bus_legs = int(day.get("standalone_bus_legs") or 0)
+                    metro_cash = 0.0
+                    bus_cash = float(day.get("standalone_bus_cost") or 0.0)
+                    for d_item in dets_by_local.get(local_di) or []:
+                        item_copy = dict(d_item)
+                        item_copy["day_idx"] = abs_di
+                        day_trips.append(item_copy)
+                        if item_copy["method"] == "pass":
+                            pass_rides += 1
+                            rem -= 1
+                            if rem == 0 and not exhausted_logged:
+                                exhausted_logged = True
+                                pass_events.append({"type": "exhaust", "tier_name": seg_pass["tier_name"]})
+                        else:
+                            card_rides += 1
+                        bus_legs += int(item_copy.get("bus_before") or 0) + int(item_copy.get("bus_after") or 0)
+                        metro_cash = round(metro_cash + float(item_copy.get("metro_cash") or 0.0), 2)
+                        bus_cash = round(bus_cash + float(item_copy.get("bus_cash") or 0.0), 2)
+                        m = float(item_copy.get("m_after") or m)
+
+                    if day["date"] == seg_pass["expiry_date"] and rem > 0:
+                        pass_events.append({"type": "expire", "tier_name": seg_pass["tier_name"]})
+                    mode = "mixed" if (pass_rides > 0 and card_rides > 0) else ("pass" if pass_rides > 0 else ("card" if card_rides > 0 else "rest"))
+                    past_cal.append(
                         {
-                            "day_idx": di,
-                            "trip_idx": ti,
                             "date": day["date"],
-                            "method": "pass",
-                            "method_override": ov,
-                            "override_unmet": False,
-                            "fare": tr.fare,
-                            "bus_before": tr.bus_before,
-                            "bus_after": tr.bus_after,
-                            "bus_fare": tr.bus_fare,
-                            "bus_raw": bus_raw,
-                            "cash": tc["pass_cash"],
-                            "metro_cash": 0.0,
-                            "bus_cash": tc["pass_bus"],
-                            "transfer_saved": tc["pass_transfer_saved"],
-                            "month_disc_saved": 0.0,
-                            "m_after": m,
-                            "source": tr.source,
-                            "label": tr.label,
+                            "month": day["month"],
+                            "weekday": day["weekday"],
+                            "is_past": True,
+                            "holiday_name": day["holiday"].get("holiday_name", ""),
+                            "holiday_tag": day["holiday"].get("tag", ""),
+                            "notes": day.get("notes") or [],
+                            "day_mode": mode,
+                            "pass_rides": pass_rides,
+                            "card_rides": card_rides,
+                            "bus_legs": bus_legs,
+                            "metro_cash": metro_cash,
+                            "bus_cash": bus_cash,
+                            "cash_cost": round(metro_cash + bus_cash, 2),
+                            "pass_purchase_cost": pass_purchase_cost,
+                            "active_pass_id": seg_pass["seq"],
+                            "active_pass_name": seg_pass["tier_name"],
+                            "pass_remaining_after": rem,
+                            "pass_events": pass_events,
+                            "trips": day_trips,
+                            "has_manual_override": any(bool(t.get("method_override")) for t in day_trips),
                         }
                     )
-                    if cur_pass["remaining"] == 0:
-                        pass_events.append({"type": "exhaust", "tier_name": cur_pass["tier_name"]})
-                else:
-                    card_rides += 1
-                    m = tc["card_m_next"]
-                    metro_cash = round(metro_cash + tc["card_metro"], 2)
-                    bus_cash = round(bus_cash + tc["card_bus"], 2)
-                    day_trips.append(
-                        {
-                            "day_idx": di,
-                            "trip_idx": ti,
-                            "date": day["date"],
-                            "method": "card",
-                            "method_override": ov,
-                            "override_unmet": override_unmet,
-                            "fare": tr.fare,
-                            "bus_before": tr.bus_before,
-                            "bus_after": tr.bus_after,
-                            "bus_fare": tr.bus_fare,
-                            "bus_raw": bus_raw,
-                            "cash": tc["card_total"],
-                            "metro_cash": tc["card_metro"],
-                            "bus_cash": tc["card_bus"],
-                            "transfer_saved": tc["card_transfer_saved"],
-                            "month_disc_saved": tc["card_month_disc_saved"],
-                            "m_after": m,
-                            "source": tr.source,
-                            "label": tr.label,
-                        }
-                    )
-            if cur_pass and day["date"] == cur_pass["expiry_date"] and cur_pass["remaining"] > 0:
-                pass_events.append({"type": "expire", "tier_name": cur_pass["tier_name"]})
-            mode = "mixed" if (pass_rides > 0 and card_rides > 0) else ("pass" if pass_rides > 0 else ("card" if card_rides > 0 else "rest"))
-            past_cal.append(
-                {
-                    "date": day["date"],
-                    "month": day["month"],
-                    "weekday": day["weekday"],
-                    "is_past": True,
-                    "holiday_name": day["holiday"].get("holiday_name", ""),
-                    "holiday_tag": day["holiday"].get("tag", ""),
-                    "notes": day.get("notes") or [],
-                    "day_mode": mode,
-                    "pass_rides": pass_rides,
-                    "card_rides": card_rides,
-                    "bus_legs": bus_legs,
-                    "metro_cash": metro_cash,
-                    "bus_cash": bus_cash,
-                    "cash_cost": round(metro_cash + bus_cash, 2),
-                    "pass_purchase_cost": pass_purchase_cost,
-                    "active_pass_id": cur_pass["seq"] if cur_pass else None,
-                    "active_pass_name": cur_pass["tier_name"] if cur_pass else "",
-                    "pass_remaining_after": cur_pass["remaining"] if cur_pass else 0,
-                    "pass_events": pass_events,
-                    "trips": day_trips,
-                    "has_manual_override": any(bool(t.get("method_override")) for t in day_trips),
-                }
-            )
+
+                if spans_future and rem > 0:
+                    cur_pass_at_end = {
+                        "tier_id": seg_pass["tier_id"],
+                        "tier_name": seg_pass["tier_name"],
+                        "expiry_date": seg_pass["expiry_date"],
+                        "remaining": rem,
+                    }
+                di = seg_end_past + 1
+            else:
+                # 无次卡覆盖的历史日：全刷交通卡
+                day = past_days[di]
+                if day["month"] != prev_m:
+                    m = 0.0
+                    prev_m = day["month"]
+                _, m, dets = _simulate_window_with_pass_set(
+                    past_days, di, di, set(), m, threshold, discount, td, True
+                )
+                bus_legs = int(day.get("standalone_bus_legs") or 0)
+                metro_cash = 0.0
+                bus_cash = float(day.get("standalone_bus_cost") or 0.0)
+                for d_item in dets:
+                    bus_legs += int(d_item.get("bus_before") or 0) + int(d_item.get("bus_after") or 0)
+                    metro_cash = round(metro_cash + float(d_item.get("metro_cash") or 0.0), 2)
+                    bus_cash = round(bus_cash + float(d_item.get("bus_cash") or 0.0), 2)
+                card_rides = len(dets)
+                mode = "card" if card_rides > 0 else "rest"
+                past_cal.append(
+                    {
+                        "date": day["date"],
+                        "month": day["month"],
+                        "weekday": day["weekday"],
+                        "is_past": True,
+                        "holiday_name": day["holiday"].get("holiday_name", ""),
+                        "holiday_tag": day["holiday"].get("tag", ""),
+                        "notes": day.get("notes") or [],
+                        "day_mode": mode,
+                        "pass_rides": 0,
+                        "card_rides": card_rides,
+                        "bus_legs": bus_legs,
+                        "metro_cash": metro_cash,
+                        "bus_cash": bus_cash,
+                        "cash_cost": round(metro_cash + bus_cash, 2),
+                        "pass_purchase_cost": 0.0,
+                        "active_pass_id": None,
+                        "active_pass_name": "",
+                        "pass_remaining_after": 0,
+                        "pass_events": [],
+                        "trips": dets,
+                        "has_manual_override": any(bool(t.get("method_override")) for t in dets),
+                    }
+                )
+                di += 1
+
         end_m = round(m, 2) if (past_days and past_days[-1]["month"] == today_mk) else 0.0
-        if cur_pass and cur_pass["expiry_date"] >= today_s and cur_pass["remaining"] > 0:
-            exp_d = _parse_date(cur_pass["expiry_date"], today_date) or today_date
-            tname = str(cur_pass["tier_name"] or "次卡")
+        if cur_pass_at_end is not None and cur_pass_at_end["expiry_date"] >= today_s and cur_pass_at_end["remaining"] > 0:
+            exp_d = _parse_date(cur_pass_at_end["expiry_date"], today_date) or today_date
+            tname = str(cur_pass_at_end["tier_name"] or "次卡")
             active_pass_state = {
-                "id": cur_pass["tier_id"],
+                "id": cur_pass_at_end["tier_id"],
                 "name": tname if tname.startswith("已有") else f"已有{tname}",
-                "expiry_date": cur_pass["expiry_date"],
+                "expiry_date": cur_pass_at_end["expiry_date"],
                 "end_idx": (exp_d - today_date).days,
-                "remaining_rides": cur_pass["remaining"],
+                "remaining_rides": cur_pass_at_end["remaining"],
             }
     else:
         past_opt = _solve_dp(

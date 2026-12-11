@@ -251,6 +251,7 @@ Page({
     const today = opt.fmtDate(new Date());
     this.setData({ today, startDate: today, commuteCycleAnchor: today });
     this._allResult = null;
+    this._lastCalcStartDate = '';
     this._tapTimes = [];
     this._loadLikeState();
     this._loadProfilesMeta();
@@ -534,6 +535,7 @@ Page({
 
     // 保留原始起算日与全部历史日子（可回溯查看与修改）；计算时自动先回放历史得出今日初始状态，再从今日起推算一年
     this._adoptedPlan = p.adopted_plan || null;
+    this._lastCalcStartDate = '';
     this._writeStore(store);
     this._applyConfig(cfg);
     this.setData({ currentProfileId: pid });
@@ -706,6 +708,7 @@ Page({
         } else if (parsed.current_config) {
           const cfg = Object.assign({}, parsed.current_config);
           if (cfg.start_date && cfg.start_date < todayStr) cfg.start_date = todayStr;
+          this._lastCalcStartDate = '';
           this._applyConfig(cfg);
           this.setData({ currentProfileId: '' });
           this._loadProfilesMeta();
@@ -907,10 +910,65 @@ Page({
     wx.showLoading({ title: '计算最优方案…' });
     setTimeout(() => {
       try {
-        const res = opt.solveAllStrategies(this._collectConfig(), {
+        const cfg = this._collectConfig();
+        const todayStr = this.data.today || opt.fmtDate(new Date());
+        const newStartDate = cfg.start_date || todayStr;
+        const startDateChanged = !!(this._lastCalcStartDate && newStartDate && newStartDate !== this._lastCalcStartDate);
+        const prevPastMethods = {};
+        if (startDateChanged && this._activeStrategyFull && Array.isArray(this._activeStrategyFull.calendar)) {
+          this._activeStrategyFull.calendar.forEach((cd) => {
+            if (cd && (cd.is_past || (todayStr && cd.date < todayStr))) {
+              const map = {};
+              (cd.trips || []).forEach((tr, idx) => {
+                const k = String(tr.trip_idx != null ? tr.trip_idx : idx);
+                if (tr.method === 'pass' || tr.method === 'card') map[k] = tr.method;
+              });
+              if (Object.keys(map).length) prevPastMethods[cd.date] = map;
+            }
+          });
+        }
+
+        const solveOpts = {
           todayDate: new Date(),
           adoptedPlan: this._adoptedPlan || null
-        });
+        };
+        let res = opt.solveAllStrategies(cfg, solveOpts);
+        let nextOv = null;
+        let totalLocked = 0;
+
+        // 修改规划起始日期后，对已计算过的过去日期中发生刷卡方式变化的趟次，
+        // 自动转为手动覆盖以保留过去的方式，并重新计算
+        if (startDateChanged && Object.keys(prevPastMethods).length > 0) {
+          nextOv = JSON.parse(JSON.stringify(this.data.tripMethodOverrides || {}));
+          for (let round = 0; round < 3; round++) {
+            const st = (res.strategies || []).find((s) => s.id === this.data.activeStrategyId)
+              || (res.strategies || [])[0];
+            if (!st || !Array.isArray(st.calendar)) break;
+            let added = 0;
+            st.calendar.forEach((cd) => {
+              if (!cd || !(cd.is_past || (todayStr && cd.date < todayStr))) return;
+              const prevDay = prevPastMethods[cd.date];
+              if (!prevDay) return;
+              (cd.trips || []).forEach((tr, idx) => {
+                const k = String(tr.trip_idx != null ? tr.trip_idx : idx);
+                const prevM = prevDay[k];
+                if ((prevM === 'pass' || prevM === 'card') && tr.method !== prevM && !tr.override_unmet) {
+                  if (!nextOv[cd.date] || typeof nextOv[cd.date] !== 'object') nextOv[cd.date] = {};
+                  if (nextOv[cd.date][k] !== prevM) {
+                    nextOv[cd.date][k] = prevM;
+                    added += 1;
+                    totalLocked += 1;
+                  }
+                }
+              });
+            });
+            if (added === 0) break;
+            cfg.trip_method_overrides = nextOv;
+            res = opt.solveAllStrategies(cfg, solveOpts);
+          }
+        }
+
+        this._lastCalcStartDate = newStartDate;
         this._allResult = res;
         let sid = this.data.activeStrategyId;
         if (!res.strategies.find((s) => s.id === sid)) sid = res.strategies[0].id;
@@ -926,10 +984,14 @@ Page({
           })),
           activeStrategyId: sid
         };
+        if (totalLocked > 0 && nextOv) patch.tripMethodOverrides = nextOv;
         if (goPlan) patch.mainTab = 'plan';
         this.setData(patch, () => {
           this._renderActiveStrategy();
           if (typeof onDone === 'function') onDone();
+          if (totalLocked > 0) {
+            wx.showToast({ title: `已锁定${totalLocked}趟变化的过去行程`, icon: 'none', duration: 2200 });
+          }
         });
       } catch (e) {
         wx.showToast({ title: '计算异常', icon: 'none' });

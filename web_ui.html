@@ -1162,6 +1162,7 @@
     adoptedPlan: null,
     pendingProjection: null,
     lastResult: null,
+    lastCalcStartDate: "",
     activeStrategyId: "optimal_mix",
     activeMonth: "",
     modalDate: "",
@@ -1502,16 +1503,84 @@
     const t0 = performance.now();
     try {
       const cfg = collectConfig();
-      if (state.adoptedPlan) cfg.adopted_plan = state.adoptedPlan;
-      const res = await api("/calculate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(cfg),
-      });
+      const newStartDate = cfg.start_date || state.today;
+      const startDateChanged = !!(state.lastCalcStartDate && newStartDate && newStartDate !== state.lastCalcStartDate);
+      const prevPastMethods = {};
+      if (startDateChanged) {
+        const prevStrat = getActiveStrategy();
+        if (prevStrat && Array.isArray(prevStrat.calendar)) {
+          prevStrat.calendar.forEach((cd) => {
+            if (cd && (cd.is_past || (state.today && cd.date < state.today))) {
+              const map = {};
+              (cd.trips || []).forEach((tr, idx) => {
+                const k = String(tr.trip_idx != null ? tr.trip_idx : idx);
+                if (tr.method === "pass" || tr.method === "card") map[k] = tr.method;
+              });
+              if (Object.keys(map).length) prevPastMethods[cd.date] = map;
+            }
+          });
+        }
+      }
+
+      const runOnce = async (payloadCfg) => {
+        const bodyCfg = { ...payloadCfg };
+        if (state.adoptedPlan) bodyCfg.adopted_plan = state.adoptedPlan;
+        return await api("/calculate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(bodyCfg),
+        });
+      };
+
+      let res = await runOnce(cfg);
       if (!res.ok) {
         toast("计算失败：" + (res.error || "未知错误"));
         return;
       }
+
+      // 若修改了规划起始日期，对已计算过的过去日期范围中发生刷卡方式变化的趟次，
+      // 自动转为手动覆盖以保留过去的方式，并重新计算
+      let totalLocked = 0;
+      if (startDateChanged && Object.keys(prevPastMethods).length > 0) {
+        for (let round = 0; round < 3; round++) {
+          const st = (res.strategies || []).find((s) => s.id === state.activeStrategyId)
+            || (res.strategies || [])[0];
+          if (!st || !Array.isArray(st.calendar)) break;
+          let added = 0;
+          st.calendar.forEach((cd) => {
+            if (!cd || !(cd.is_past || (state.today && cd.date < state.today))) return;
+            const prevDay = prevPastMethods[cd.date];
+            if (!prevDay) return;
+            (cd.trips || []).forEach((tr, idx) => {
+              const k = String(tr.trip_idx != null ? tr.trip_idx : idx);
+              const prevM = prevDay[k];
+              if ((prevM === "pass" || prevM === "card") && tr.method !== prevM && !tr.override_unmet) {
+                if (!state.tripMethodOverrides || typeof state.tripMethodOverrides !== "object") {
+                  state.tripMethodOverrides = {};
+                }
+                if (!state.tripMethodOverrides[cd.date] || typeof state.tripMethodOverrides[cd.date] !== "object") {
+                  state.tripMethodOverrides[cd.date] = {};
+                }
+                if (state.tripMethodOverrides[cd.date][k] !== prevM) {
+                  state.tripMethodOverrides[cd.date][k] = prevM;
+                  added += 1;
+                  totalLocked += 1;
+                }
+              }
+            });
+          });
+          if (added === 0) break;
+          cfg.trip_method_overrides = state.tripMethodOverrides;
+          const nextRes = await runOnce(cfg);
+          if (!nextRes.ok) break;
+          res = nextRes;
+        }
+        if (totalLocked > 0) {
+          updateSummaryTags();
+        }
+      }
+
+      state.lastCalcStartDate = newStartDate;
       state.lastResult = res;
       if (!res.strategies.find((s) => s.id === state.activeStrategyId)) {
         state.activeStrategyId = res.default_strategy_id || res.strategies[0].id;
@@ -1523,6 +1592,9 @@
       $("calcTimeTag").textContent = `${histPrefix}${res.start_date} ~ ${res.end_date} · 耗时 ${ms}ms`;
       renderStrategies();
       renderActiveStrategy();
+      if (totalLocked > 0) {
+        toast(`起始日变更：已将 ${totalLocked} 趟变化的过去行程锁定为原刷卡方式（手动覆盖）`);
+      }
     } catch (e) {
       toast("请求失败：" + e.message);
     } finally {
@@ -2098,6 +2170,7 @@
     state.currentProfileId = res.profile.id;
     state.currentProfileName = res.profile.name;
     state.adoptedPlan = res.profile.adopted_plan || null;
+    state.lastCalcStartDate = "";
     applyConfig(res.profile.config);
     const hasPast = !!(res.profile.config && res.profile.config.start_date && res.profile.config.start_date < state.today);
     $("projectionBanner").classList.remove("show");
@@ -2547,6 +2620,7 @@
     if (!f) return;
     try {
       const obj = JSON.parse(await f.text());
+      state.lastCalcStartDate = "";
       applyConfig(obj.config || obj);
       toast("已导入配置");
       calculate();
